@@ -5,6 +5,7 @@ import {
 } from "./workspace-model.js";
 import { installDriveSync } from "./drive-sync/controller.js";
 import { findRestoredWindows } from "./workspace-recovery.js";
+import { discardWorkspaceTab, ensureWorkspaceTab, workspaceIdFromTab, workspaceTabUrl } from "./workspace-tab.js";
 
 const NORMAL_WINDOW = "normal";
 const MOVE_TO_END = -1;
@@ -55,11 +56,21 @@ async function getNormalWindow(windowId) {
   return windows.find((window) => window.id === windowId && !window.incognito);
 }
 
-async function snapshotWindow(windowId) {
+async function maintainWorkspaceTab(windowId, workspaceId, tabs) {
+  if (closingWindows.has(windowId)) return;
+  try {
+    await ensureWorkspaceTab(windowId, workspaceId, tabs ?? await chrome.tabs.query({ windowId }));
+  } catch {
+    console.error("Could not maintain the pinned workspace tab", { windowId, workspaceId });
+  }
+}
+
+async function snapshotWindow(windowId, workspaceId) {
   const [tabs, groups] = await Promise.all([
     chrome.tabs.query({ windowId }),
     chrome.tabGroups.query({ windowId }),
   ]);
+  if (workspaceId) await maintainWorkspaceTab(windowId, workspaceId, tabs);
   return captureSnapshot(tabs, groups);
 }
 
@@ -73,7 +84,7 @@ async function persistWindow(windowId) {
   const workspaceId = Object.keys(bindings).find((id) => bindings[id] === windowId);
   if (!workspaceId || !await getNormalWindow(windowId)) return;
 
-  const snapshot = await snapshotWindow(windowId);
+  const snapshot = await snapshotWindow(windowId, workspaceId);
   if (closingWindows.has(windowId)) return;
 
   const workspaces = await getWorkspaces();
@@ -115,6 +126,7 @@ async function openWorkspace(workspace, { focused = true, openCopy = false, igno
   const bindings = await getBindings();
   const existingWindow = await getNormalWindow(bindings[workspace.id]);
   if (existingWindow) {
+    await maintainWorkspaceTab(existingWindow.id, workspace.id);
     if (focused) {
       await focusWindow(existingWindow);
       await recordRecentWorkspace(workspace.id);
@@ -131,7 +143,9 @@ async function openWorkspace(workspace, { focused = true, openCopy = false, igno
 
   const { snapshot } = workspace;
   const urls = snapshot.tabs.map((tab) => tab.url);
-  const window = await chrome.windows.create({ url: urls.length ? urls : NEW_TAB, type: NORMAL_WINDOW, focused });
+  const window = await chrome.windows.create({
+    url: urls.length ? urls : workspaceTabUrl(workspace.id), type: NORMAL_WINDOW, focused,
+  });
   await bindWindow(workspace.id, window.id);
   if (focused) await recordRecentWorkspace(workspace.id);
 
@@ -152,6 +166,8 @@ async function openWorkspace(workspace, { focused = true, openCopy = false, igno
     return { windowId: window.id };
   } catch {
     return { windowId: window.id, warning: "Las páginas se abrieron. Chrome no pudo recuperar todo el orden, los grupos o las pestañas fijadas." };
+  } finally {
+    await maintainWorkspaceTab(window.id, workspace.id);
   }
 }
 
@@ -370,14 +386,23 @@ async function dispatch(message) {
       workspace.name = workspaceName(message.name);
       await saveLocalWorkspaces(workspaces);
       return {};
-    case MESSAGE.REMOVE:
+    case MESSAGE.REMOVE: {
       await saveLocalWorkspaces(workspaces.filter((item) => item.id !== workspace.id));
-      if (bindings[workspace.id] !== undefined) await releaseWindow(bindings[workspace.id]);
+      const windowId = bindings[workspace.id];
+      if (windowId !== undefined) {
+        await releaseWindow(windowId);
+        if (await getNormalWindow(windowId)) {
+          await discardWorkspaceTab(windowId, workspace.id).catch(() => {
+            console.error("Could not discard the pinned workspace tab", { windowId, workspaceId: workspace.id });
+          });
+        }
+      }
       const recent = await getRecentWorkspaces();
       if (recent.includes(workspace.id)) {
         await chrome.storage.local.set({ [RECENT_WORKSPACES_KEY]: recent.filter((id) => id !== workspace.id) });
       }
       return {};
+    }
     case MESSAGE.MOVE:
       return moveTabToWorkspace({ ...message, openCopy: message.openCopy === true }, workspace);
     default:
@@ -461,7 +486,19 @@ chrome.tabs.onCreated.addListener((tab) => trackWindow(tab.windowId));
 chrome.tabs.onUpdated.addListener((tabId, changes, tab) => trackWindow(tab.windowId));
 chrome.tabs.onActivated.addListener(({ windowId }) => trackWindow(windowId));
 chrome.tabs.onMoved.addListener((tabId, { windowId }) => trackWindow(windowId));
-chrome.tabs.onAttached.addListener((tabId, { newWindowId }) => trackWindow(newWindowId));
+chrome.tabs.onAttached.addListener((tabId, { newWindowId }) => {
+  track(async () => {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const id = tab && workspaceIdFromTab(tab);
+    if (id) {
+      const originalWindowId = (await getBindings())[id];
+      if (originalWindowId !== undefined && originalWindowId !== newWindowId) {
+        await discardWorkspaceTab(newWindowId, id);
+      }
+    }
+    await persistWindow(newWindowId);
+  }, newWindowId);
+});
 chrome.tabs.onDetached.addListener((tabId, { oldWindowId }) => trackWindow(oldWindowId));
 chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) => {
   if (isWindowClosing) closingWindows.add(windowId);

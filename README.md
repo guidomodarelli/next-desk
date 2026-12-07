@@ -16,13 +16,14 @@ La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **R
 ## Usar
 
 - Elegí **Nuevo espacio**. Podés abrir una ventana nueva o marcar **Usar las pestañas de esta ventana** para incorporar lo que ya tenés abierto.
+- Cada ventana de un espacio tiene una pestaña fijada de Next Desk con su nombre. Chrome suele mostrar solo el icono de las pestañas fijadas. Pasá el cursor por encima para ver el nombre completo. Next Desk vuelve a fijarla al principio si la cerrás, la movés, la desfijás o abrís un sitio desde ella.
 - Seleccioná un espacio en el panel para enfocarlo. Si está cerrado, se abre una ventana con sus páginas, orden, pestañas fijadas, grupos y pestaña activa.
 - Desde el menú **•••** de cada fila podés renombrar un espacio, mover la pestaña activa a otro espacio o eliminar el espacio. Al eliminarlo, las pestañas abiertas siguen en Chrome y la confirmación aparece en un aviso que se cierra solo.
 - Presioná **Ctrl + Mayús + Y** en Windows o Linux, o **⌘ + Mayús + Y** en macOS, para alternar entre los últimos dos espacios que usaste. Podés cambiar la combinación en `chrome://extensions/shortcuts`.
 - Hacé clic derecho sobre una pestaña y elegí **Mover a Next Desk…** para abrir el selector de destinos. El menú de la barra de pestañas está disponible desde Chrome 150. En versiones anteriores, la misma acción aparece con clic derecho dentro de la página.
 - En **Copia de seguridad**, exportá un JSON o agregá los espacios de una copia previa. El archivo contiene las URLs completas de tus pestañas.
 
-El guardado es automático y local al perfil de Chrome. Los espacios se abren a demanda desde el panel después de reiniciar Chrome. Si Chrome restaura una ventana, Next Desk compara sus URLs, orden y pestañas fijadas con los datos del espacio. Cuando hay una coincidencia, podés vincular la ventana existente o abrir una copia. Si coinciden varias ventanas, usá **Vincular esta ventana** desde el panel de la que quieras conservar. El atajo puede enfocar una ventana recuperada y el autoguardado se reanuda cuando confirmás el vínculo. Las pestañas web se guardan como URLs, por lo que un formulario sin guardar puede perderse al cerrar su ventana. Las pestañas internas, salvo la página de nueva pestaña, y los archivos locales quedan fuera de la copia.
+El guardado es automático y local al perfil de Chrome. Los espacios se abren a demanda desde el panel después de reiniciar Chrome. Si Chrome restaura una ventana, Next Desk busca su pestaña identificadora. También puede reconocer ventanas de versiones anteriores por las URLs, el orden y las pestañas fijadas. Cuando hay una coincidencia, podés vincular la ventana existente o abrir una copia. Si coinciden varias ventanas, usá **Vincular esta ventana** desde el panel de la que quieras conservar. El atajo puede enfocar una ventana recuperada y el autoguardado se reanuda cuando confirmás el vínculo. Las pestañas web se guardan como URLs, por lo que un formulario sin guardar puede perderse al cerrar su ventana. Las pestañas internas, salvo la página de nueva pestaña, y los archivos locales quedan fuera de la copia.
 
 ## Sincronizar entre equipos
 

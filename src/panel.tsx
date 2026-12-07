@@ -204,8 +204,8 @@ function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onCopy, 
 }) {
   const candidates = recovery.windowId !== null;
   const description = candidates
-    ? `Hay una ventana abierta con las mismas pestañas que «${name}». Podés vincularla y seguir ahí.`
-    : `Hay varias ventanas con las mismas pestañas que «${name}». Para vincular una, abrí el panel desde esa ventana.`;
+    ? `Hay una ventana abierta que coincide con «${name}». Podés vincularla y seguir ahí.`
+    : `Hay varias ventanas que coinciden con «${name}». Para vincular una, abrí el panel desde esa ventana.`;
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onDismiss(); }}>
     <DialogContent title={candidates ? "Encontramos una ventana" : "Encontramos varias ventanas"} description={description}
       closeLabel="Cerrar diálogo" className="workspace-dialog" onCloseAutoFocus={restoreFocus}>
