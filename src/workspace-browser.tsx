@@ -1,0 +1,306 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import {
+  ArrowDown, ArrowDownAZ, ArrowDownWideNarrow, ArrowUp, Check, CircleDot, Clock, Ellipsis,
+  FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListOrdered, Pencil, SearchX,
+} from "lucide-react";
+import { Accordion } from "./arc/accordion/accordion";
+import { Button } from "./arc/button/button";
+import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
+import { EmptyState } from "./arc/empty-state/empty-state";
+import { SearchField } from "./arc/search-field/search-field";
+import SegmentedControl from "./arc/segmented-control/segmented-control";
+import { Skeleton } from "./arc/skeleton/skeleton";
+import { Tooltip } from "./reui/tooltip/tooltip";
+import { InlineNameEditor } from "./inline-name-editor";
+import { DraggableSection, DraggableWorkspace, useWorkspaceDrag } from "./workspace-drag";
+import { indexWorkspaces, searchWorkspaces, sortWorkspaceMatches, workspaceSection } from "./workspace-search";
+import type { TextPart, WorkspaceFilter, WorkspaceMatch } from "./workspace-search";
+import type { Catalog, Workspace } from "./use-workspaces";
+import { CATALOG_SORT, GENERAL_SECTION, INACTIVE_SECTION, INACTIVITY_DAYS } from "../extension/workspace-catalog.js";
+
+const FILTERS = [
+  { value: "all", label: "Todos" },
+  { value: "open", label: "Abiertos" },
+  { value: "saved", label: "Guardados" },
+] as const;
+
+const SORTS = [
+  { value: CATALOG_SORT.MANUAL, label: "Manual", Icon: ListOrdered },
+  { value: CATALOG_SORT.OPENED, label: "Última apertura", Icon: History },
+  { value: CATALOG_SORT.UPDATED, label: "Última modificación", Icon: Clock },
+  { value: CATALOG_SORT.STATUS, label: "Estado", Icon: CircleDot },
+  { value: CATALOG_SORT.NAME, label: "Nombre", Icon: ArrowDownAZ },
+] as const;
+
+const MINUTE_MS = 60_000;
+const DATE = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric" });
+const DATE_WITH_TIME = new Intl.DateTimeFormat("es-AR", { dateStyle: "long", timeStyle: "short" });
+
+type Section = { id: string; name: string };
+type Command = Record<string, unknown>;
+type RowAction = {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  icon?: ReactNode;
+  destructive?: boolean;
+  separatorBefore?: boolean;
+};
+
+interface WorkspaceBrowserProps {
+  workspaces: Workspace[];
+  catalog: Catalog;
+  loading: boolean;
+  listError: string;
+  busy: boolean;
+  editingId: string | null;
+  searchReset: number;
+  openWorkspace: (workspace: Workspace) => void;
+  changeCatalog: (command: Command) => Promise<void>;
+  organize: (command: Command, message?: string) => void;
+  renderRow: (match: WorkspaceMatch, actions: RowAction[]) => ReactNode;
+}
+
+export function Highlight({ parts }: { parts: TextPart[] }) {
+  return parts.map((part, index) => part.match
+    ? <mark key={index} className="workspace-match">{part.text}</mark>
+    : part.text);
+}
+
+export function ActivityDate({ label, value }: { label: string; value: number }) {
+  return <>
+    <dt>{label}</dt>
+    <dd><time dateTime={new Date(value).toISOString()} title={DATE_WITH_TIME.format(value)}>{DATE.format(value)}</time></dd>
+  </>;
+}
+
+function isEditableTarget(target: EventTarget | null) {
+  return target instanceof HTMLElement &&
+    Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
+}
+
+export function WorkspaceBrowser({
+  workspaces, catalog, loading, listError, busy, editingId, searchReset,
+  openWorkspace, changeCatalog, organize, renderRow,
+}: WorkspaceBrowserProps) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<WorkspaceFilter>("all");
+  const [sectionEditor, setSectionEditor] = useState<Section | "new" | null>(null);
+  const [now, setNow] = useState(Date.now);
+  const search = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const newSectionButton = useRef<HTMLButtonElement>(null);
+  const sectionFocus = useRef<{ id: string; fromName: boolean } | "new" | null>(null);
+
+  useLayoutEffect(() => {
+    if (sectionEditor || !sectionFocus.current) return;
+    const origin = sectionFocus.current;
+    sectionFocus.current = null;
+    const target = origin === "new" ? newSectionButton.current :
+      document.getElementById(`section-${origin.id}`)?.querySelector<HTMLButtonElement>(
+        origin.fromName ? ".workspace-section-name" : ".workspace-section-actions [aria-haspopup=menu]",
+      );
+    (target ?? search.current ?? newSectionButton.current)?.focus();
+  }, [sectionEditor]);
+
+  useEffect(() => {
+    setQuery("");
+    setFilter("all");
+  }, [searchReset]);
+
+  useEffect(() => {
+    const clock = setInterval(() => setNow(Date.now()), MINUTE_MS);
+    const onShortcut = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
+        isEditableTarget(event.target) || document.querySelector('[role="dialog"][data-state="open"]') || !search.current || search.current.closest("[hidden]")) return;
+      event.preventDefault();
+      search.current.focus();
+    };
+    document.addEventListener("keydown", onShortcut);
+    return () => {
+      document.removeEventListener("keydown", onShortcut);
+      clearInterval(clock);
+    };
+  }, []);
+
+  const index = useMemo(() => indexWorkspaces(workspaces), [workspaces]);
+  const matches = useMemo(() => searchWorkspaces(index, query, filter), [index, query, filter]);
+  const searching = query.trim().length > 0;
+  const filtering = searching || filter !== "all";
+  const draggingEnabled = !filtering && !busy && !loading && !editingId && !sectionEditor;
+  useWorkspaceDrag(draggingEnabled, organize);
+  const groups = [
+    { id: GENERAL_SECTION, name: "General" },
+    ...catalog.sections,
+    { id: INACTIVE_SECTION, name: "Sin actividad" },
+  ];
+  const memberSection = new Map(workspaces.map((workspace) => [workspace.id, workspaceSection(workspace, catalog, now)]));
+  const matchingIds = new Set(matches.map(({ workspace }) => workspace.id));
+  const editing = editingId && workspaces.find((workspace) => workspace.id === editingId);
+  const visible = editing && !matchingIds.has(editing.id)
+    ? [{ workspace: editing, name: [{ text: editing.name, match: false }], domains: [], rank: 0 }, ...matches]
+    : matches;
+  const grouped = new Map<string, WorkspaceMatch[]>();
+  for (const match of visible) {
+    const group = memberSection.get(match.workspace.id) ?? GENERAL_SECTION;
+    const entries = grouped.get(group) ?? [];
+    entries.push(match);
+    grouped.set(group, entries);
+  }
+
+  function searchKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" && query) {
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery("");
+    } else if (event.key === "Enter" && matches.length === 1 && !busy) {
+      event.preventDefault();
+      openWorkspace(matches[0].workspace);
+    } else if (event.key === "ArrowDown" && matches.length) {
+      event.preventDefault();
+      results.current?.querySelector<HTMLButtonElement>(".workspace-open")?.focus();
+    }
+  }
+
+  function closeSectionEditor() {
+    setSectionEditor(null);
+  }
+
+  function startSectionEdit(section: Section, fromName = false) {
+    sectionFocus.current = { id: section.id, fromName };
+    setSectionEditor(section);
+  }
+
+  function renderSection(section: Section) {
+    const entries = sortWorkspaceMatches(grouped.get(section.id) ?? [], catalog, section.id, searching);
+    const custom = section.id !== GENERAL_SECTION && section.id !== INACTIVE_SECTION;
+    const editingSection = sectionEditor && sectionEditor !== "new" && sectionEditor.id === section.id;
+    if (!entries.length && !editingSection && filtering) return null;
+    if (section.id === INACTIVE_SECTION && !entries.length) return null;
+
+    const sort = catalog.sorts[section.id] ?? CATALOG_SORT.MANUAL;
+    const sortOptions = SORTS.map((candidate) => ({
+      label: candidate.label,
+      icon: candidate.value === sort ? <Check size={14} /> : <candidate.Icon size={14} />,
+      onSelect: () => organize({ action: "sort", sectionId: section.id, sort: candidate.value }),
+      disabled: busy || candidate.value === sort,
+    }));
+    const actions: RowAction[] = [];
+    if (custom) {
+      actions.push({
+        label: "Renombrar sección", icon: <Pencil size={14} />,
+        onSelect: () => startSectionEdit(section),
+        disabled: busy,
+      });
+      const position = catalog.sections.findIndex((item) => item.id === section.id);
+      for (const [offset, label, edge] of [[-1, "Mover sección arriba", "before"], [1, "Mover sección abajo", "after"]] as const) {
+        const neighbor = catalog.sections[position + offset];
+        if (neighbor) actions.push({
+          label, disabled: busy, icon: offset < 0 ? <ArrowUp size={14} /> : <ArrowDown size={14} />,
+          onSelect: () => organize({ action: "move-section", id: section.id, targetId: neighbor.id, edge }),
+        });
+      }
+      actions.push({
+        label: "Disolver sección", icon: <FolderMinus size={14} />,
+        destructive: true, separatorBefore: true, disabled: busy,
+        onSelect: () => organize({ action: "remove-section", sectionId: section.id }, "Los espacios volvieron a General."),
+      });
+    }
+
+    const list = entries.length ? <ul className="workspace-list">
+      {entries.map((match, index) => {
+        const assigned = catalog.placements[match.workspace.id] ?? GENERAL_SECTION;
+        const rowActions: RowAction[] = groups.filter((group) => group.id !== INACTIVE_SECTION && group.id !== assigned)
+          .map((target) => ({
+            label: `Mover a ${target.name}`, icon: <FolderInput size={14} />,
+            onSelect: () => organize({ action: "assign", id: match.workspace.id, sectionId: target.id }),
+            disabled: busy,
+          }));
+
+        if (!filtering && sort === CATALOG_SORT.MANUAL) {
+          const ids = entries.map((entry) => entry.workspace.id);
+          const reorder = (offset: number) => {
+            const orderedIds = [...ids];
+            [orderedIds[index], orderedIds[index + offset]] = [orderedIds[index + offset], orderedIds[index]];
+            organize({ action: "order", sectionId: section.id, orderedIds });
+          };
+          if (index > 0) rowActions.push({ label: "Mover arriba", icon: <ArrowUp size={14} />, onSelect: () => reorder(-1), disabled: busy });
+          if (index < entries.length - 1) rowActions.push({ label: "Mover abajo", icon: <ArrowDown size={14} />, onSelect: () => reorder(1), disabled: busy });
+        }
+
+        return <DraggableWorkspace key={match.workspace.id} id={match.workspace.id} sectionId={section.id}
+          enabled={draggingEnabled} acceptsDrops={section.id !== INACTIVE_SECTION && sort === CATALOG_SORT.MANUAL}>{renderRow(match, rowActions)}</DraggableWorkspace>;
+      })}
+    </ul> : <p className="workspace-search-note">Mové un espacio a esta sección desde sus acciones.</p>;
+
+    return <DraggableSection key={section.id} id={section.id} name={section.name}
+      enabled={draggingEnabled} custom={custom} acceptsWorkspaces={section.id !== INACTIVE_SECTION}
+      manual={sort === CATALOG_SORT.MANUAL}
+      renderHeading={(grip) => editingSection ? <InlineNameEditor label="Nombre de la sección" initialName={section.name}
+        onSave={(name) => changeCatalog({ action: "rename-section", sectionId: section.id, name })}
+        onClose={closeSectionEditor} />
+        : <div className="workspace-group-heading">
+          <h2 className="workspace-group-title">{grip}{custom ? <Button variant="ghost" size="sm" className="workspace-section-name" disabled={busy}
+            onClick={(event) => { if (event.detail === 0) startSectionEdit(section, true); }}
+            onDoubleClick={() => startSectionEdit(section, true)}
+            title="Doble clic para renombrar">{section.name}</Button> : section.name}</h2>
+          <div className="workspace-section-toolbar">
+            <DropdownMenu label="Ordenar" variant="ghost" iconOnly icon={<ArrowDownWideNarrow size={16} />}
+              accessibleLabel={`Ordenar espacios de ${section.name}`} items={sortOptions} />
+            {custom && <div className="workspace-section-actions">
+              <DropdownMenu label="Acciones de sección" accessibleLabel={`Acciones de sección ${section.name}`}
+                iconOnly icon={<Ellipsis size={16} />} items={actions} />
+            </div>}
+          </div>
+        </div>}>
+      {section.id === INACTIVE_SECTION
+        ? <Accordion key={filtering ? "filtered" : "all"} defaultOpen={filtering ? 0 : -1} endBorder={false}
+          items={[{ title: `Sin cambios en ${INACTIVITY_DAYS} días · ${entries.length}`, content: list }]} />
+        : list}
+    </DraggableSection>;
+  }
+
+  const countMessage = matches.length === 1 ? "1 espacio encontrado" : `${matches.length} espacios encontrados`;
+
+  return <section className="workspace-section" aria-labelledby="workspaces-heading">
+    <div className="workspace-group-heading">
+      <h1 id="workspaces-heading">Tus espacios</h1>
+      <Tooltip content="Nueva sección" side="left">
+        <Button ref={newSectionButton} size="sm" className="workspace-icon-action" variant="ghost" disabled={busy}
+          type="button" aria-label="Nueva sección" onClick={() => {
+            sectionFocus.current = "new";
+            setQuery("");
+            setFilter("all");
+            setSectionEditor("new");
+          }}>
+          <FolderPlus size={17} aria-hidden="true" />
+        </Button>
+      </Tooltip>
+    </div>
+    {sectionEditor === "new" && <InlineNameEditor label="Nombre de la sección" initialName=""
+      onSave={(name) => changeCatalog({ action: "add-section", name })} onClose={closeSectionEditor} />}
+    {(workspaces.length > 0 || filtering) && <>
+      <SearchField ref={search} label="Buscar espacios" placeholder="Nombre o dominio" value={query}
+        clearLabel="Limpiar búsqueda" onValueChange={setQuery} onKeyDown={searchKey}
+        aria-keyshortcuts="/" autoComplete="off" spellCheck={false} />
+      <SegmentedControl label="Estado de los espacios" options={[...FILTERS]} value={filter}
+        onValueChange={(value) => setFilter(value as WorkspaceFilter)} fullWidth />
+      <p className={filtering && matches.length ? "workspace-search-note" : "workspace-search-announcement"} role="status">
+        {filtering ? countMessage : ""}
+      </p>
+    </>}
+    {loading ? <Skeleton label="Cargando espacios" lines={2} />
+      : workspaces.length === 0 && !listError && !catalog.sections.length && !filtering
+        ? <EmptyState title="Todavía no hay espacios" description="Creá un espacio para volver a tus pestañas desde este panel."
+          icon={<FolderOpen aria-hidden="true" />} />
+        : filtering && matches.length === 0 && !editing ? <EmptyState title="No hay coincidencias"
+          description="Probá con otro nombre, otro dominio o cambiá el filtro."
+          icon={<SearchX aria-hidden="true" />}
+          action={<Button variant="secondary" onClick={() => { setQuery(""); setFilter("all"); search.current?.focus(); }}>
+            Ver todos los espacios
+          </Button>} />
+          : <div className="workspace-groups" ref={results}>{groups.map(renderSection)}</div>}
+  </section>;
+}

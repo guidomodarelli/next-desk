@@ -1,3 +1,4 @@
+import { catalogAfterWorkspaceChange, emptyCatalog, updateCatalog, WORKSPACE_CATALOG_KEY } from "./workspace-catalog.js";
 import {
   BACKUP_FILE_LIMIT, BACKUP_VERSION, BINDINGS_KEY, MESSAGE, MOVE_REQUEST_KEY, NEW_TAB,
   RECENT_WORKSPACES_KEY, STORAGE_KEY, SWITCH_RECENT_COMMAND,
@@ -5,15 +6,19 @@ import {
 } from "./workspace-model.js";
 import { installDriveSync } from "./drive-sync/controller.js";
 import { findRestoredWindows } from "./workspace-recovery.js";
+import { authorizesRemoval, closeWorkspaceWindow, removalConfirmation } from "./workspace-removal.js";
 import { discardWorkspaceTab, ensureWorkspaceTab, workspaceIdFromTab, workspaceTabUrl } from "./workspace-tab.js";
 
 const NORMAL_WINDOW = "normal";
 const MOVE_TO_END = -1;
 const RECENT_LIMIT = 2;
+const DEFAULT_WORKSPACE_NUMBER_KEY = "defaultWorkspaceNumber";
+const DEFAULT_WORKSPACE_NAME = /^Espacio ([1-9]\d*)$/i;
 const MOVE_MENU_ID = "move-tab-to-next-desk";
 const PAGE_MENU_CONTEXT = "page";
 const EMPTY_SNAPSHOT = { tabs: [], groups: [], activeIndex: 0 };
 const closingWindows = new Set();
+const removingWorkspaces = new Set();
 let queuedOperation = Promise.resolve();
 
 /** Serializes writes from panels and Chrome events across all windows. */
@@ -23,13 +28,17 @@ function enqueue(operation) {
   return result;
 }
 
+async function getCatalog() {
+  return (await chrome.storage.local.get(WORKSPACE_CATALOG_KEY))[WORKSPACE_CATALOG_KEY] ?? emptyCatalog();
+}
+
 async function getWorkspaces() {
   return (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] ?? [];
 }
 
 /** Saves a local workspace edit and queues a Drive sync when connected. */
-async function saveLocalWorkspaces(workspaces) {
-  await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+async function saveLocalWorkspaces(workspaces, extraState = {}) {
+  await chrome.storage.local.set({ ...extraState, [STORAGE_KEY]: workspaces });
   void driveSync.requestLocalChange().catch(() => console.error("Could not queue Drive sync for a local workspace change"));
 }
 
@@ -51,8 +60,9 @@ async function releaseWindow(windowId) {
   await chrome.storage.session.set({ [BINDINGS_KEY]: bindings });
 }
 
-async function getNormalWindow(windowId) {
-  const windows = await chrome.windows.getAll({ windowTypes: [NORMAL_WINDOW] });
+async function getNormalWindow(windowId, { populate = false } = {}) {
+  if (windowId === undefined) return;
+  const windows = await chrome.windows.getAll({ populate, windowTypes: [NORMAL_WINDOW] });
   return windows.find((window) => window.id === windowId && !window.incognito);
 }
 
@@ -115,14 +125,16 @@ async function getRecentWorkspaces() {
 }
 
 async function recordRecentWorkspace(id) {
-  const recent = await getRecentWorkspaces();
-  if (recent[0] === id) return;
+  const [recent, catalog] = await Promise.all([getRecentWorkspaces(), getCatalog()]);
+  catalog.activity[id] = { ...catalog.activity[id], openedAt: Date.now() };
   await chrome.storage.local.set({
+    [WORKSPACE_CATALOG_KEY]: catalog,
     [RECENT_WORKSPACES_KEY]: [id, ...recent.filter((workspaceId) => workspaceId !== id)].slice(0, RECENT_LIMIT),
   });
 }
 
 async function openWorkspace(workspace, { focused = true, openCopy = false, ignoredWindowId } = {}) {
+  assertWorkspaceAvailable(workspace.id);
   const bindings = await getBindings();
   const existingWindow = await getNormalWindow(bindings[workspace.id]);
   if (existingWindow) {
@@ -171,9 +183,30 @@ async function openWorkspace(workspace, { focused = true, openCopy = false, igno
   }
 }
 
+async function workspaceCreationName(workspaces, name) {
+  if (typeof name === "string") return { name: workspaceName(name), state: {} };
+  const stored = (await chrome.storage.local.get(DEFAULT_WORKSPACE_NUMBER_KEY))[DEFAULT_WORKSPACE_NUMBER_KEY];
+  let latest = Number.isSafeInteger(stored) ? stored : 0;
+  for (const workspace of workspaces) {
+    const match = DEFAULT_WORKSPACE_NAME.exec(workspace.name);
+    const number = match ? Number(match[1]) : 0;
+    if (Number.isSafeInteger(number) && number < Number.MAX_SAFE_INTEGER) latest = Math.max(latest, number);
+  }
+  const number = latest + 1;
+  return { name: `Espacio ${number}`, state: { [DEFAULT_WORKSPACE_NUMBER_KEY]: number } };
+}
+
 async function createWorkspace(message, workspaces, bindings) {
-  const name = workspaceName(message.name);
+  const { name, state } = await workspaceCreationName(workspaces, message.name);
   const workspace = { id: crypto.randomUUID(), name, snapshot: EMPTY_SNAPSHOT };
+  const catalog = await getCatalog();
+  const creationState = {
+    ...state,
+    [WORKSPACE_CATALOG_KEY]: {
+      ...catalog,
+      activity: { ...catalog.activity, [workspace.id]: { createdAt: Date.now() } },
+    },
+  };
   if (message.capture === true) {
     const window = await getNormalWindow(message.windowId);
     if (!window) throw new WorkspaceError("Abrí el panel desde una ventana normal de Chrome.");
@@ -181,18 +214,19 @@ async function createWorkspace(message, workspaces, bindings) {
       throw new WorkspaceError("Esta ventana ya pertenece a un espacio.");
     }
     workspace.snapshot = await snapshotWindow(window.id);
-    await saveLocalWorkspaces([...workspaces, workspace]);
+    await saveLocalWorkspaces([...workspaces, workspace], creationState);
     await bindWindow(workspace.id, window.id);
     await recordRecentWorkspace(workspace.id);
     await persistWindow(window.id);
-    return {};
+    return { id: workspace.id };
   }
 
-  await saveLocalWorkspaces([...workspaces, workspace]);
+  await saveLocalWorkspaces([...workspaces, workspace], creationState);
   try {
-    return await openWorkspace(workspace);
+    const result = await openWorkspace(workspace, { focused: typeof message.name === "string" });
+    return { ...result, id: workspace.id };
   } catch {
-    return { warning: "El espacio se guardó. Seleccionalo para intentar abrir su ventana." };
+    return { id: workspace.id, warning: "El espacio se guardó. Seleccionalo para intentar abrir su ventana." };
   }
 }
 
@@ -329,6 +363,65 @@ function handleMoveContextClick(info, tab) {
   })).catch(() => console.error("Workspace move picker could not open", { windowId: tab.windowId }));
 }
 
+function assertWorkspaceAvailable(id) {
+  if (removingWorkspaces.has(id)) throw new WorkspaceError("Este espacio está esperando que Chrome cierre su ventana.");
+}
+
+async function forgetWorkspace(id) {
+  const [workspaces, recent] = await Promise.all([getWorkspaces(), getRecentWorkspaces()]);
+  await saveLocalWorkspaces(workspaces.filter((item) => item.id !== id), {
+    [RECENT_WORKSPACES_KEY]: recent.filter((workspaceId) => workspaceId !== id),
+  });
+  return {};
+}
+
+async function prepareWorkspaceRemoval(message) {
+  const [workspaces, bindings] = await Promise.all([getWorkspaces(), getBindings()]);
+  if (!workspaces.some((workspace) => workspace.id === message.id)) {
+    throw new WorkspaceError("Ese espacio ya no está disponible. Actualizá la lista.");
+  }
+  assertWorkspaceAvailable(message.id);
+  const window = await getNormalWindow(bindings[message.id], { populate: true });
+  const expected = removalConfirmation(message.id, window);
+  if (!authorizesRemoval(expected, message.confirmation)) return { confirmation: expected };
+  if (!window) return forgetWorkspace(message.id);
+
+  removingWorkspaces.add(message.id);
+  // Start the native close after checking the tabs, but don't keep the global
+  // queue locked while Chrome waits for a page's confirmation.
+  const closing = closeWorkspaceWindow(window.id).then(() => null, (error) => error);
+  return { closing };
+}
+
+async function removeWorkspace(message) {
+  const removal = await enqueue(() => prepareWorkspaceRemoval(message));
+  if (!removal.closing) return removal;
+
+  try {
+    const error = await removal.closing;
+    if (error instanceof WorkspaceError) throw error;
+    if (error) throw new WorkspaceError("No se pudo cerrar la ventana. El espacio sigue guardado.", { cause: error });
+
+    return await enqueue(() => forgetWorkspace(message.id));
+  } finally {
+    removingWorkspaces.delete(message.id);
+  }
+}
+
+function savedDomains(tabs) {
+  const domains = new Set();
+  for (const { url } of tabs) {
+    if (url === NEW_TAB) continue;
+    try {
+      const { hostname } = new URL(url);
+      if (hostname) domains.add(hostname);
+    } catch {
+      // An older snapshot can contain a URL this browser can no longer parse.
+    }
+  }
+  return [...domains];
+}
+
 async function dispatch(message) {
   const workspaces = await getWorkspaces();
   const bindings = await getBindings();
@@ -339,8 +432,16 @@ async function dispatch(message) {
       const windowIds = new Set(windows.filter((window) => !window.incognito).map((window) => window.id));
       return workspaces.map(({ id, name, snapshot }) => ({
         id, name, tabCount: snapshot.tabs.filter((tab) => tab.url !== NEW_TAB).length,
+        domains: savedDomains(snapshot.tabs),
         open: windowIds.has(bindings[id]), current: bindings[id] === message.windowId,
       }));
+    }
+    case MESSAGE.CATALOG:
+      return getCatalog();
+    case MESSAGE.UPDATE_CATALOG: {
+      const updated = updateCatalog(await getCatalog(), message.command ?? {}, workspaces);
+      await chrome.storage.local.set({ [WORKSPACE_CATALOG_KEY]: updated });
+      return {};
     }
     case MESSAGE.TAKE_MOVE_REQUEST:
       return takeMoveRequest(message.windowId);
@@ -360,6 +461,7 @@ async function dispatch(message) {
 
   const workspace = workspaces.find((item) => item.id === message.id);
   if (!workspace) throw new WorkspaceError("Ese espacio ya no está disponible. Actualizá la lista.");
+  assertWorkspaceAvailable(workspace.id);
 
   switch (message.type) {
     case MESSAGE.OPEN:
@@ -386,23 +488,6 @@ async function dispatch(message) {
       workspace.name = workspaceName(message.name);
       await saveLocalWorkspaces(workspaces);
       return {};
-    case MESSAGE.REMOVE: {
-      await saveLocalWorkspaces(workspaces.filter((item) => item.id !== workspace.id));
-      const windowId = bindings[workspace.id];
-      if (windowId !== undefined) {
-        await releaseWindow(windowId);
-        if (await getNormalWindow(windowId)) {
-          await discardWorkspaceTab(windowId, workspace.id).catch(() => {
-            console.error("Could not discard the pinned workspace tab", { windowId, workspaceId: workspace.id });
-          });
-        }
-      }
-      const recent = await getRecentWorkspaces();
-      if (recent.includes(workspace.id)) {
-        await chrome.storage.local.set({ [RECENT_WORKSPACES_KEY]: recent.filter((id) => id !== workspace.id) });
-      }
-      return {};
-    }
     case MESSAGE.MOVE:
       return moveTabToWorkspace({ ...message, openCopy: message.openCopy === true }, workspace);
     default:
@@ -438,7 +523,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !message || !Object.values(MESSAGE).includes(message.type)) return false;
 
   const driveAction = driveActions.get(message.type);
-  void (driveAction ? driveAction() : enqueue(() => dispatch(message))).then(
+  const operation = message.type === MESSAGE.REMOVE ? removeWorkspace(message)
+    : driveAction ? driveAction() : enqueue(() => dispatch(message));
+  void operation.then(
     (result) => sendResponse({ result }),
     (error) => {
       if (!(error instanceof WorkspaceError)) console.error("Workspace action failed", { action: message.type });
@@ -480,6 +567,17 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
     const id = Object.keys(bindings).find((workspaceId) => bindings[workspaceId] === windowId);
     if (id) await recordRecentWorkspace(id);
   }, windowId);
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  const change = area === "local" && changes[STORAGE_KEY];
+  if (!change) return;
+  const at = Date.now();
+  track(async () => {
+    const catalog = await getCatalog();
+    const updated = catalogAfterWorkspaceChange(catalog, change.oldValue ?? [], change.newValue ?? [], at);
+    await chrome.storage.local.set({ [WORKSPACE_CATALOG_KEY]: updated });
+  });
 });
 
 chrome.tabs.onCreated.addListener((tab) => trackWindow(tab.windowId));

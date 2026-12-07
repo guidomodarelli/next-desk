@@ -1,30 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { FormEvent, MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowDownToLine, ArrowUpRight, Ellipsis, FolderOpen, Plus } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, Ellipsis, Info, Link2, PanelsTopLeft, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import "./arc/foundation.css";
 import "./panel.css";
 import { Accordion } from "./arc/accordion/accordion";
 import { Alert } from "./arc/alert/alert";
 import { Badge } from "./arc/badge/badge";
 import { Button } from "./arc/button/button";
-import { Checkbox } from "./arc/checkbox/checkbox";
 import { Dialog, DialogClose, DialogContent } from "./arc/dialog/dialog";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { EmptyState } from "./arc/empty-state/empty-state";
 import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import type { FileDropzoneUpload } from "./arc/file-dropzone/file-dropzone";
-import { Input } from "./arc/input/input";
-import { Skeleton } from "./arc/skeleton/skeleton";
+import { SplitButton } from "./arc/split-button/split-button";
+import { Tooltip } from "./reui/tooltip/tooltip";
 import { ToastStack, ToastStackProvider, useToastStack } from "./arc/toast-stack/toast-stack";
 import { DriveSyncControls } from "./drive-sync-controls";
+import { InlineNameEditor } from "./inline-name-editor";
+import { ActivityDate, Highlight, WorkspaceBrowser } from "./workspace-browser";
+import type { WorkspaceMatch } from "./workspace-search";
 import { useWorkspaces } from "./use-workspaces";
-import type { Workspace } from "./use-workspaces";
-import { BACKUP_FILE_LIMIT, MESSAGE, MOVE_REQUEST_KEY, NAME_LIMIT } from "../extension/workspace-model.js";
+import type { Workspace, WorkspaceActivity } from "./use-workspaces";
+import { BACKUP_FILE_LIMIT, MESSAGE, MOVE_REQUEST_KEY } from "../extension/workspace-model.js";
 
 type EditorState =
-  | { type: "create" }
-  | { type: "rename" | "link" | "remove"; workspace: Workspace };
+  | { type: "link"; workspace: Workspace }
+  | { type: "remove"; workspace: Workspace; confirmation: RemovalConfirmation };
+
+type RemovalConfirmation =
+  | { kind: "saved" }
+  | { kind: "window"; windowId: number; tabIds: number[] };
 
 interface Recovery {
   windowId: number | null;
@@ -32,6 +38,7 @@ interface Recovery {
 }
 
 type DialogState = EditorState
+  | { type: "details"; workspace: Workspace }
   | { type: "move"; tabId: number }
   | { type: "recover"; recovery: Recovery; workspace: Workspace };
 
@@ -41,17 +48,11 @@ interface WorkspaceActionResult {
 }
 
 const DIALOG_TITLE = {
-  create: "Nuevo espacio",
-  rename: "Renombrar espacio",
   link: "Vincular esta ventana",
   remove: "Eliminar espacio",
 };
 
-const SUBMIT_LABEL = { ...DIALOG_TITLE, create: "Crear espacio", rename: "Guardar nombre" };
-
 const DIALOG_SUCCESS = {
-  create: "Espacio creado.",
-  rename: "Nombre guardado.",
   link: "Ventana vinculada.",
   remove: "Espacio eliminado.",
 };
@@ -59,6 +60,8 @@ const DIALOG_SUCCESS = {
 const BACKUP_LIMIT_MB = BACKUP_FILE_LIMIT / (1024 * 1024);
 const DOWNLOAD_URL_LIFETIME_MS = 1000;
 const TOAST_DURATION_MS = 4000;
+const NAME_CLICK_DELAY_MS = 450;
+const IS_MAC = navigator.platform.includes("Mac");
 
 function saveBackup(backup: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
@@ -71,92 +74,147 @@ function saveBackup(backup: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
 }
 
-function WorkspaceRow({ workspace, hasCurrent, busy, onOpen, onMove, onEdit }: {
-  workspace: Workspace;
+function WorkspaceRow({ match, organization, editing, hasCurrent, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit }: {
+  match: WorkspaceMatch;
+  organization: { label: string; onSelect: () => void; disabled?: boolean; icon?: React.ReactNode }[];
+  editing: boolean;
   hasCurrent: boolean;
   busy: boolean;
+  onSaveName: (name: string) => Promise<void>;
+  onStopEditing: () => void;
   onOpen: () => void;
   onMove: () => void;
-  onEdit: (type: "rename" | "link" | "remove") => void;
+  onEdit: (type: "rename" | "link" | "remove" | "details") => void;
 }) {
+  const { workspace } = match;
+  const singleClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clearSingleClick = () => clearTimeout(singleClick.current);
+  useLayoutEffect(() => {
+    if (editing || busy) clearTimeout(singleClick.current);
+    return () => clearTimeout(singleClick.current);
+  }, [editing, busy]);
+
   const state = workspace.current ? "Esta ventana" : workspace.open ? "Abierto" : "Guardado";
   const tabCount = workspace.tabCount === 1 ? "1 pestaña" : `${workspace.tabCount} pestañas`;
   const items = [
-    ...(!workspace.current ? [{ label: "Mover pestaña actual aquí", onSelect: onMove, disabled: busy }] : []),
-    ...(!workspace.open && !hasCurrent ? [{ label: "Vincular esta ventana", onSelect: () => onEdit("link"), disabled: busy }] : []),
-    { label: "Renombrar", onSelect: () => onEdit("rename"), disabled: busy },
-    { label: "Eliminar espacio", onSelect: () => onEdit("remove"), destructive: true, separatorBefore: true, disabled: busy },
+    ...(!workspace.current ? [{ label: "Mover pestaña actual aquí", icon: <PanelsTopLeft size={14} />, onSelect: onMove, disabled: busy }] : []),
+    ...(!workspace.open && !hasCurrent ? [{ label: "Vincular esta ventana", icon: <Link2 size={14} />, onSelect: () => onEdit("link"), disabled: busy }] : []),
+    { label: "Renombrar", icon: <Pencil size={14} />, onSelect: () => onEdit("rename"), disabled: busy },
+    ...organization,
+    { label: "Más detalles", icon: <Info size={14} />, onSelect: () => onEdit("details"), disabled: busy },
+    { label: "Eliminar espacio", icon: <Trash2 size={14} />, onSelect: () => onEdit("remove"), destructive: true, separatorBefore: true, disabled: busy },
   ];
 
+  function nameWasClicked(event: MouseEvent<HTMLButtonElement>) {
+    clearSingleClick();
+    if (event.detail === 0 || !(event.target instanceof Element) || !event.target.closest("[data-workspace-name]")) {
+      onOpen();
+      return;
+    }
+    if (event.detail === 1) singleClick.current = setTimeout(onOpen, NAME_CLICK_DELAY_MS);
+  }
+
   return <div className="workspace-row">
-    <Button className="workspace-open" variant="ghost" fluidLabel disabled={busy} onClick={onOpen}
-      aria-label={`Abrir ${workspace.name}, ${state}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
-      <span className="workspace-copy">
-        <strong className="workspace-name">{workspace.name}</strong>
-        <span className="workspace-meta">
-          <Badge size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>{state}</Badge>
-          <span>{tabCount}</span>
+    {editing ? <InlineNameEditor label="Nombre del espacio" initialName={workspace.name} onSave={onSaveName} onClose={onStopEditing} /> :
+      <Button className="workspace-open" variant="ghost" fluidLabel disabled={busy}
+        onPointerDown={clearSingleClick} onClick={nameWasClicked}
+        onDoubleClick={(event) => {
+          if (event.target instanceof Element && event.target.closest("[data-workspace-name]")) {
+            clearSingleClick();
+            onEdit("rename");
+          }
+        }}
+        onKeyDown={(event) => {
+          const renameShortcut = IS_MAC ? event.metaKey && event.key === "Enter" : event.key === "F2";
+          if (!renameShortcut) return;
+          event.preventDefault();
+          clearSingleClick();
+          onEdit("rename");
+        }}
+        aria-keyshortcuts={IS_MAC ? "Meta+Enter" : "F2"}
+        aria-label={`Abrir ${workspace.name}, ${state}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
+        <span className="workspace-copy">
+          <span className="workspace-row-heading">
+            <strong className="workspace-name" data-workspace-name title="Doble clic para renombrar">
+              <Highlight parts={match.name} />
+            </strong>
+            <Badge className="workspace-status" size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>
+              {state}
+            </Badge>
+          </span>
+          <span className="workspace-meta">{tabCount}</span>
+          {match.domains.length > 0 && <span className="workspace-domains">
+            {match.domains.map((parts) => <span key={parts.map((part) => part.text).join("")}><Highlight parts={parts} /></span>)}
+          </span>}
         </span>
-      </span>
-      <ArrowUpRight className="workspace-arrow" size={12} strokeWidth={1.5} aria-hidden="true" />
-    </Button>
-    <DropdownMenu label="Acciones" accessibleLabel={`Acciones para ${workspace.name}`} iconOnly
-      icon={<Ellipsis size={16} />} items={items} />
+      </Button>}
+    <DropdownMenu label="Acciones" accessibleLabel={`Acciones para ${workspace.name}`} iconOnly variant="ghost"
+      icon={<Ellipsis size={16} />} items={items} onCloseAutoFocus={(event) => {
+        if (document.querySelector('[role="dialog"][data-state="open"]')) event.preventDefault();
+      }} />
   </div>;
 }
 
-function WorkspaceDialog({ selection, open, busy, canCapture, message, onDismiss, onSubmit, restoreFocus }: {
+function WorkspaceDetails({ name, timestamps, open, onDismiss, restoreFocus }: {
+  name: string;
+  timestamps?: WorkspaceActivity;
+  open: boolean;
+  onDismiss: () => void;
+  restoreFocus: (event: Event) => void;
+}) {
+  const hasActivity = timestamps?.createdAt || timestamps?.openedAt || timestamps?.updatedAt;
+  return <Dialog open={open} onOpenChange={(next) => { if (!next) onDismiss(); }}>
+    <DialogContent title="Detalles del espacio" description={name}
+      closeLabel="Cerrar detalles" className="workspace-dialog" onCloseAutoFocus={restoreFocus}>
+      {hasActivity ? <dl className="workspace-activity">
+        {timestamps?.createdAt && <ActivityDate label="Creación" value={timestamps.createdAt} />}
+        {timestamps?.openedAt && <ActivityDate label="Última apertura" value={timestamps.openedAt} />}
+        {timestamps?.updatedAt && <ActivityDate label="Último cambio" value={timestamps.updatedAt} />}
+      </dl> : <p className="workspace-details-empty">Todavía no hay fechas registradas.</p>}
+    </DialogContent>
+  </Dialog>;
+}
+
+function removalDescription(name: string, confirmation: RemovalConfirmation) {
+  if (confirmation.kind === "saved") return `Vas a eliminar la copia guardada de «${name}».`;
+  const count = confirmation.tabIds.length;
+  const tabs = count === 1 ? "1 pestaña abierta" : `${count} pestañas abiertas`;
+  return `Tenés ${tabs} en «${name}». Si eliminás el espacio, se cerrarán junto con la ventana. ¿Querés continuar?`;
+}
+
+function WorkspaceDialog({ selection, open, busy, message, onDismiss, onSubmit, restoreFocus }: {
   selection: EditorState;
   open: boolean;
   busy: boolean;
-  canCapture: boolean;
   message: string;
   onDismiss: () => void;
-  onSubmit: (name: string, capture: boolean) => Promise<void>;
+  onSubmit: () => Promise<void>;
   restoreFocus: (event: Event) => void;
 }) {
-  const [name, setName] = useState(selection.type === "rename" ? selection.workspace.name : "");
-  const [capture, setCapture] = useState(false);
-  const [nameError, setNameError] = useState("");
-  const nameInput = useRef<HTMLInputElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const editing = selection.type === "create" || selection.type === "rename";
   const description = selection.type === "link"
     ? `Las pestañas de esta ventana reemplazarán la copia guardada de «${selection.workspace.name}».`
-    : selection.type === "remove"
-      ? `Se eliminará «${selection.workspace.name}» de la lista. Sus pestañas abiertas seguirán en Chrome.`
-      : undefined;
+    : removalDescription(selection.workspace.name, selection.confirmation);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
-    const cleanedName = name.trim();
-    if (editing && !cleanedName) {
-      setNameError("Ingresá un nombre para el espacio.");
-      nameInput.current?.focus();
-      return;
-    }
-    await onSubmit(cleanedName, capture);
+    if (!busy) void onSubmit();
   }
 
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onDismiss(); }}>
     <DialogContent title={DIALOG_TITLE[selection.type]} description={description} closeLabel="Cerrar diálogo"
-      {...(!description && { "aria-describedby": undefined })}
       className="workspace-dialog" onCloseAutoFocus={restoreFocus}
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        (editing ? nameInput.current : cancelButton.current)?.focus();
+        cancelButton.current?.focus();
       }}>
-      <form className="dialog-form" onSubmit={(event) => void submit(event)} aria-busy={busy}>
-        {editing && <Input ref={nameInput} label="Nombre" name="name" required autoComplete="off" maxLength={NAME_LIMIT}
-          value={name} error={nameError || undefined} onChange={(event) => { setName(event.target.value); setNameError(""); }} />}
-        {selection.type === "create" && canCapture && <Checkbox checked={capture} disabled={busy}
-          onCheckedChange={(value) => setCapture(value === true)} label="Usar las pestañas de esta ventana" />}
+      <form className="dialog-form" onSubmit={submit} aria-busy={busy}>
         {message && <Alert tone="danger" title={message} />}
         <div className="dialog-actions">
           <DialogClose asChild><Button ref={cancelButton} type="button" variant="secondary" disabled={busy}>Cancelar</Button></DialogClose>
           <Button type="submit" variant={selection.type === "remove" ? "danger" : "primary"} loading={busy}>
-            {SUBMIT_LABEL[selection.type]}
+            {selection.type === "remove" && selection.confirmation.kind === "window"
+              ? "Eliminar y cerrar ventana" : DIALOG_TITLE[selection.type]}
           </Button>
         </div>
       </form>
@@ -220,7 +278,17 @@ function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onCopy, 
 }
 
 function Panel() {
-  const { workspaces, loading, listError, refresh, request } = useWorkspaces();
+  const { workspaces, catalog, loading, listError, refresh, request } = useWorkspaces();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [searchReset, setSearchReset] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const settingsTitle = useRef<HTMLHeadingElement>(null);
+
+  function showSettings(open: boolean) {
+    setSettingsOpen(open);
+    requestAnimationFrame(() => (open ? settingsTitle.current : settingsTrigger.current)?.focus());
+  }
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const { toast } = useToastStack();
@@ -228,14 +296,23 @@ function Panel() {
   const [dialogError, setDialogError] = useState("");
   const returnFocus = useRef<HTMLElement | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
+  const workspaceFocus = useRef<string | null>(null);
   const hasCurrent = workspaces.some((workspace) => workspace.current);
+
+  useLayoutEffect(() => {
+    if (editingId || !workspaceFocus.current) return;
+    const row = document.getElementById(workspaceFocus.current)?.querySelector<HTMLButtonElement>(".workspace-open");
+    const search = document.querySelector<HTMLInputElement>('input[aria-keyshortcuts="/"]');
+    workspaceFocus.current = null;
+    (row ?? search ?? newButton.current)?.focus();
+  }, [editingId]);
 
   const closeDialog = () => setDialog((current) => current && { ...current, open: false });
   const restoreFocus = (event: Event) => {
     event.preventDefault();
-    // A recovery dialog can replace the move picker while focus is already
-    // inside the new dialog. Return to the original control only on final close.
-    if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+    // A dialog can finish its exit after the next dialog or inline editor has already taken focus.
+    if (document.querySelector('[role="dialog"][data-state="open"]') ||
+      document.activeElement?.closest(".inline-name-editor")) return;
     const target = returnFocus.current;
     (target?.isConnected ? target : newButton.current)?.focus();
   };
@@ -313,13 +390,53 @@ function Panel() {
     }, ({ count }) => count === 1 ? "Se importó 1 espacio." : `Se importaron ${count} espacios.`, { file: true });
   };
 
-  async function submitDialog(name: string, capture: boolean) {
-    if (!dialog) return;
-    const { selection } = dialog;
-    if (selection.type === "move" || selection.type === "recover") return;
-    const id = selection.type === "create" ? undefined : selection.workspace.id;
-    await perform(() => request(selection.type, { id, name, capture }), () => DIALOG_SUCCESS[selection.type],
+  async function submitDialog() {
+    const selection = dialog?.selection;
+    if (!selection || selection.type === "move" || selection.type === "recover" || selection.type === "details") return;
+    if (selection.type === "remove") {
+      await removeWorkspace(selection.workspace, selection.confirmation);
+      return;
+    }
+    await perform(() => request(MESSAGE.LINK, { id: selection.workspace.id }), () => DIALOG_SUCCESS.link,
       { inDialog: true, afterSuccess: closeDialog });
+  }
+
+  function createWorkspace(capture: boolean) {
+    return perform(() => request<{ id: string }>(MESSAGE.CREATE, { capture }), () => undefined, {
+      afterSuccess: ({ id }) => {
+        setSearchReset((value) => value + 1);
+        setEditingId(id);
+      },
+    });
+  }
+
+  async function saveWorkspaceName(id: string, name: string) {
+    await request(MESSAGE.RENAME, { id, name });
+    await refresh();
+  }
+
+  function stopEditing(id: string) {
+    workspaceFocus.current = id;
+    setEditingId(null);
+  }
+
+  async function changeCatalog(command: Record<string, unknown>) {
+    await request(MESSAGE.UPDATE_CATALOG, { command });
+    await refresh();
+  }
+
+  function removeWorkspace(workspace: Workspace, confirmation?: RemovalConfirmation) {
+    return perform(
+      () => request<{ confirmation?: RemovalConfirmation }>(MESSAGE.REMOVE, { id: workspace.id, confirmation }),
+      (result) => result.confirmation ? undefined : "Espacio eliminado.",
+      {
+        inDialog: Boolean(confirmation),
+        afterSuccess: (result) => {
+          if (result.confirmation) openDialog({ type: "remove", workspace, confirmation: result.confirmation });
+          else if (confirmation) closeDialog();
+        },
+      },
+    );
   }
 
   function workspaceAction(type: "open" | "move" | "recover", workspace: Workspace, payload: Record<string, unknown> = {}, inDialog = false) {
@@ -338,37 +455,65 @@ function Panel() {
   }
 
   return <main className="panel">
-    <Button ref={newButton} className="new-workspace" disabled={loading || busy}
-      onClick={(event) => openDialog({ type: "create" }, event.currentTarget)}>
-      <Plus aria-hidden="true" /> Nuevo espacio
-    </Button>
+    <div className="panel-content" hidden={settingsOpen}>
+      <header className="workspace-create-actions">
+        {!hasCurrent && !loading ? <SplitButton actionRef={newButton} label="Nuevo espacio" variant="accent"
+          menuLabel="Opciones de Nuevo espacio" disabled={busy} icon={<Plus size={16} />}
+          onClick={() => void createWorkspace(false)}
+          actions={[{ label: "Crear con esta ventana", icon: <PanelsTopLeft size={15} />,
+            onSelect: () => void createWorkspace(true) }]} /> : <Button ref={newButton} className="new-workspace" disabled={loading || busy}
+          onClick={() => void createWorkspace(false)}>
+          <Plus size={16} aria-hidden="true" /> Nuevo espacio
+        </Button>}
+        <Tooltip content="Ajustes" side="left">
+          <Button ref={settingsTrigger} className="workspace-icon-action" variant="ghost" disabled={busy}
+            type="button" aria-label="Ajustes" onClick={() => showSettings(true)}>
+            <Settings size={17} aria-hidden="true" />
+          </Button>
+        </Tooltip>
+      </header>
 
     {listError && <Alert tone="danger" title={listError}>
       <Button size="sm" variant="secondary" onClick={() => void refresh()}>Actualizar lista</Button>
     </Alert>}
 
-    <section className="workspace-section" aria-labelledby="workspaces-heading">
-      <h1 id="workspaces-heading">Tus espacios</h1>
-      {loading ? <Skeleton label="Cargando espacios" lines={2} /> :
-        workspaces.length ? <ul className="workspace-list">
-          {workspaces.map((workspace) => <li key={workspace.id} id={workspace.id}>
-            <WorkspaceRow workspace={workspace} hasCurrent={hasCurrent} busy={busy}
-              onOpen={() => {
-                returnFocus.current = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>(".workspace-open") ?? null;
-                void workspaceAction("open", workspace);
-              }}
-              onMove={() => {
-                returnFocus.current = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]') ?? null;
-                void workspaceAction("move", workspace);
-              }}
-              onEdit={(type) => openDialog({ type, workspace },
-                document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]') ?? null)} />
-          </li>)}
-        </ul> : !listError && <EmptyState title="Todavía no hay espacios"
-          description="Creá un espacio para volver a tus pestañas desde este panel."
-          icon={<FolderOpen aria-hidden="true" />} />}
-    </section>
+    <WorkspaceBrowser workspaces={workspaces} catalog={catalog} loading={loading} listError={listError} busy={busy}
+      editingId={editingId} searchReset={searchReset} openWorkspace={(workspace) => void workspaceAction("open", workspace)}
+      changeCatalog={changeCatalog} organize={(command, message) => void perform(() => changeCatalog(command), () => message)}
+      renderRow={(match, organization) => {
+        const { workspace } = match;
+        return <WorkspaceRow match={match} organization={organization}
+          editing={editingId === workspace.id} hasCurrent={hasCurrent} busy={busy}
+          onSaveName={(name) => saveWorkspaceName(workspace.id, name)} onStopEditing={() => stopEditing(workspace.id)}
+          onOpen={() => {
+            returnFocus.current = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>(".workspace-open") ?? null;
+            void workspaceAction("open", workspace);
+          }}
+          onMove={() => {
+            returnFocus.current = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]') ?? null;
+            void workspaceAction("move", workspace);
+          }}
+          onEdit={(type) => {
+            const trigger = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]') ?? null;
+            if (type === "rename") {
+              setEditingId(workspace.id);
+            } else if (type === "remove") {
+              returnFocus.current = trigger;
+              void removeWorkspace(workspace);
+            } else {
+              openDialog({ type, workspace }, trigger);
+            }
+          }} />;
+      }} />
 
+    </div>
+    {settingsOpen && <section className="panel-content" aria-labelledby="settings-title">
+      <header className="settings-heading">
+        <Button className="settings-back" variant="ghost" aria-label="Volver a los espacios" onClick={() => showSettings(false)}>
+          <ArrowLeft size={16} aria-hidden="true" /> Volver
+        </Button>
+        <h1 id="settings-title" ref={settingsTitle} tabIndex={-1}>Ajustes</h1>
+      </header>
     <Accordion defaultOpen={-1} endBorder={false} items={[{ title: "Copia de seguridad", content: <div className="backup-actions">
       <Button variant="secondary" disabled={busy} onClick={() => void perform(async () => {
         saveBackup(await request(MESSAGE.EXPORT));
@@ -380,6 +525,7 @@ function Panel() {
         description="Los espacios de la copia se agregan a tu lista."
         note={`JSON de hasta ${BACKUP_LIMIT_MB} MB`} onUpload={importBackup} />
     </div> }, { title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> }]} />
+    </section>}
 
     {dialog?.selection.type === "move" &&
       <MovePicker key={dialog.version} open={dialog.open} busy={busy} onDismiss={closeDialog} restoreFocus={restoreFocus}
@@ -403,9 +549,13 @@ function Panel() {
           const { workspace, recovery } = dialog.selection;
           void workspaceAction("recover", workspace, { recoveryWindowId: recovery.windowId, tabId: recovery.tabId }, true);
         }} />}
-    {dialog && dialog.selection.type !== "move" && dialog.selection.type !== "recover" &&
+    {dialog?.selection.type === "details" &&
+      <WorkspaceDetails key={dialog.version} name={dialog.selection.workspace.name}
+        timestamps={catalog.activity[dialog.selection.workspace.id]} open={dialog.open}
+        onDismiss={closeDialog} restoreFocus={restoreFocus} />}
+    {dialog && (dialog.selection.type === "link" || dialog.selection.type === "remove") &&
       <WorkspaceDialog key={dialog.version} selection={dialog.selection} open={dialog.open} busy={busy}
-        canCapture={!hasCurrent} message={dialogError} onDismiss={closeDialog} restoreFocus={restoreFocus}
+        message={dialogError} onDismiss={closeDialog} restoreFocus={restoreFocus}
         onSubmit={submitDialog} />}
   </main>;
 }

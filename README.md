@@ -15,13 +15,16 @@ La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **R
 
 ## Usar
 
-- Elegí **Nuevo espacio**. Podés abrir una ventana nueva o marcar **Usar las pestañas de esta ventana** para incorporar lo que ya tenés abierto.
+- Elegí **Nuevo espacio** para crear «Espacio 1», «Espacio 2» y así sucesivamente. El nombre queda listo para editar en la fila. Enter guarda y Escape conserva el nombre sugerido. La flecha de **Nuevo espacio** abre el menú para **Crear con esta ventana** e incorporar las pestañas actuales. Si la ventana ya pertenece a un espacio, **Nuevo espacio** crea uno vacío directamente.
 - Cada ventana de un espacio muestra su nombre en la primera pestaña no fijada. Las pestañas web que decidiste fijar siguen delante. Next Desk recupera la pestaña identificadora si la cerrás, la movés, la fijás o navegás a otro sitio desde ella.
 - Seleccioná un espacio en el panel para enfocarlo. Si está cerrado, se abre una ventana con sus páginas, orden, pestañas fijadas, grupos y pestaña activa.
-- Desde el menú **•••** de cada fila podés renombrar un espacio, mover la pestaña activa a otro espacio o eliminar el espacio. Al eliminarlo, las pestañas abiertas siguen en Chrome y la confirmación aparece en un aviso que se cierra solo.
+- Un clic en el nombre abre el espacio. Doble clic edita en la fila. También podés abrir con Enter y editar con ⌘ + Enter en macOS o F2 en Windows y Linux.
+- Buscá por nombre o dominio de una pestaña guardada. Escribí **/** para enfocar la búsqueda, usá **Abiertos** o **Guardados** para filtrar, y pulsá Enter si hay una sola coincidencia.
+- Creá secciones y mové espacios entre ellas desde sus acciones. Cada sección puede ordenarse manualmente, por estado, por nombre o por fecha de apertura o modificación. Arrastrá la fila de un espacio o el encabezado de una sección para moverlos. Consultá las fechas registradas desde **Más detalles** en las acciones de un espacio. Los espacios cerrados sin actividad conocida durante 30 días aparecen en **Sin actividad**. Las secciones, el orden y las fechas pertenecen a esa instalación.
+- Desde el menú **•••** de cada fila podés renombrar un espacio, mover la pestaña activa a otro espacio o eliminar el espacio. Al eliminar un espacio abierto, su ventana se cierra. Si hay otras pestañas abiertas, Next Desk muestra cuántas se cerrarán y pide confirmación.
 - Presioná **Ctrl + Mayús + Y** en Windows o Linux, o **⌘ + Mayús + Y** en macOS, para alternar entre los últimos dos espacios que usaste. Podés cambiar la combinación en `chrome://extensions/shortcuts`.
 - Hacé clic derecho sobre una pestaña y elegí **Mover a Next Desk…** para abrir el selector de destinos. El menú de la barra de pestañas está disponible desde Chrome 150. En versiones anteriores, la misma acción aparece con clic derecho dentro de la página.
-- En **Copia de seguridad**, exportá un JSON o agregá los espacios de una copia previa. El archivo contiene las URLs completas de tus pestañas.
+- En **Ajustes → Copia de seguridad**, exportá un JSON o agregá los espacios de una copia previa. El archivo contiene las URLs completas de tus pestañas.
 
 El guardado es automático y local al perfil de Chrome. Los espacios se abren a demanda desde el panel después de reiniciar Chrome. Si Chrome restaura una ventana, Next Desk busca su pestaña identificadora. También puede reconocer ventanas de versiones anteriores por las URLs, el orden y las pestañas fijadas. Cuando hay una coincidencia, podés vincular la ventana existente o abrir una copia. Si coinciden varias ventanas, usá **Vincular esta ventana** desde el panel de la que quieras conservar. El atajo puede enfocar una ventana recuperada y el autoguardado se reanuda cuando confirmás el vínculo. Las pestañas web se guardan como URLs, por lo que un formulario sin guardar puede perderse al cerrar su ventana. Las pestañas internas, salvo la página de nueva pestaña, y los archivos locales quedan fuera de la copia.
 
@@ -31,7 +34,7 @@ El guardado es automático y local al perfil de Chrome. Los espacios se abren a 
 
 ## Compilar y verificar
 
-El panel usa la versión gratuita de Arc UI. El código fuente se copia desde el registro oficial y se mantiene en [src/arc](src/arc/). La distribución incluye la [licencia MIT de Arc](extension/ARC-LICENSE.txt). Los ajustes locales permiten dar nombres accesibles a las acciones, traducir mensajes de importación y desactivar la selección de archivos durante una operación.
+El panel usa Arc UI Free. Los tooltips siguen el [ejemplo de barra de herramientas de ReUI](https://reui.io/components/tooltip/c-tooltip-8), con las [licencias MIT de ReUI y shadcn/ui](extension/TOOLTIP-LICENSES.txt). El código de Arc se copia desde el registro oficial y se mantiene en [src/arc](src/arc/). La distribución incluye la [licencia MIT de Arc](extension/ARC-LICENSE.txt). Los ajustes locales permiten dar nombres accesibles a las acciones, traducir mensajes de importación y desactivar la selección de archivos durante una operación.
 
 Con Node.js 22 o posterior y pnpm 10.32.1, ejecutá estos comandos desde esta carpeta:
 

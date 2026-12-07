@@ -18,6 +18,36 @@ async function until(check, reason) {
   assert.fail(reason);
 }
 
+async function openSettings(panel) {
+  await panel.getByRole("button", { name: "Ajustes" }).click();
+  await panel.getByRole("heading", { name: "Ajustes" }).waitFor();
+}
+
+async function closeSettings(panel) {
+  await panel.getByRole("button", { name: "Volver a los espacios" }).click();
+  await panel.getByRole("heading", { name: "Tus espacios" }).waitFor();
+}
+
+async function startNewSpace(panel, capture = false) {
+  if (capture) {
+    await panel.getByRole("button", { name: "Opciones de Nuevo espacio", exact: true }).click();
+    await panel.getByRole("menuitem", { name: "Crear con esta ventana" }).click();
+    return;
+  }
+  await panel.getByRole("button", { name: "Nuevo espacio", exact: true }).click();
+}
+
+async function createNamedSpace(panel, name, capture = false) {
+  await startNewSpace(panel, capture);
+  const input = panel.getByRole("textbox", { name: "Nombre del espacio" });
+  await input.waitFor();
+  await until(() => input.evaluate((element) => document.activeElement === element),
+    "The workspace name did not receive focus");
+  await input.fill(name);
+  await input.press("Enter");
+  await input.waitFor({ state: "hidden" });
+}
+
 test("creates, tracks, moves, closes, imports and restores spaces in Chromium", { timeout: 90_000 }, async () => {
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-"));
   const website = createServer((request, response) => {
@@ -53,11 +83,33 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     assert.equal(await panel.title(), "Next Desk");
     await panel.getByRole("heading", { name: "Tus espacios", level: 1 }).waitFor();
     assert.equal(await panel.getByRole("heading", { name: "Next Desk" }).count(), 0);
+    for (const colorScheme of ["light", "dark"]) {
+      await panel.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await until(() => panel.evaluate((scheme) => document.documentElement.dataset.theme === scheme, colorScheme),
+        "The panel did not apply the browser theme");
+      const accentStyles = await panel.getByRole("button", { name: "Nuevo espacio", exact: true }).evaluate((button) => {
+        const tokens = getComputedStyle(document.documentElement);
+        return {
+          accent: tokens.getPropertyValue("--accent").trim(),
+          strong: tokens.getPropertyValue("--accent-strong").trim(),
+          subtle: tokens.getPropertyValue("--accent-subtle").trim(),
+          background: getComputedStyle(button.parentElement).backgroundColor,
+          foreground: getComputedStyle(button).color,
+        };
+      });
+      assert.deepEqual(accentStyles, {
+        accent: "#53dca6", strong: "#93efd0", subtle: "#0db87933",
+        background: "rgba(13, 184, 121, 0.2)",
+        foreground: colorScheme === "dark" ? "rgb(147, 239, 208)" : "rgb(8, 124, 84)",
+      });
+    }
     await panel.getByText("Creá un espacio", { exact: false }).waitFor();
+    assert.equal(await panel.getByRole("button", { name: "Copia de seguridad" }).count(), 0);
+    await openSettings(panel);
     const synchronization = panel.getByRole("button", { name: "Sincronización con Google Drive" });
     await synchronization.click();
     await panel.getByText(/cargá una versión de Next Desk con un cliente OAuth configurado/).waitFor();
-    await synchronization.click();
+    await closeSettings(panel);
 
     const source = await panel.evaluate(async (origin) => {
       const { id: sourceId } = await chrome.windows.getCurrent();
@@ -69,17 +121,10 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
       return { sourceId, sameAId: sameA.id };
     }, origin);
 
-    await panel.getByRole("button", { name: "Nuevo espacio" }).press("Enter");
-    await until(() => panel.getByLabel("Nombre").evaluate((input) => document.activeElement === input),
-      "The new workspace dialog did not focus its name field");
-    await panel.getByLabel("Nombre").fill("Trabajo");
-    await panel.getByRole("checkbox", { name: "Usar las pestañas de esta ventana" }).check();
-    await panel.getByRole("button", { name: "Crear espacio" }).click();
+    await createNamedSpace(panel, "Trabajo", true);
     await panel.getByRole("button", { name: /Abrir Trabajo, Esta ventana, 3 pestañas/ }).waitFor();
 
-    await panel.getByRole("button", { name: "Nuevo espacio" }).click();
-    await panel.getByLabel("Nombre").fill("Personal");
-    await panel.getByRole("button", { name: "Crear espacio" }).click();
+    await createNamedSpace(panel, "Personal");
     await panel.getByRole("button", { name: /Abrir Personal, Abierto/ }).waitFor();
 
     // A separate controller window can observe a source-window close without closing the panel.
@@ -117,6 +162,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     await panel.getByRole("button", { name: /Abrir Trabajo, Esta ventana, 3 pestañas/ }).waitFor();
 
     await panel.evaluate(async (id) => chrome.tabs.update(id, { active: true }), source.sameAId);
+    await openSettings(controllerPanel);
     await controllerPanel.getByRole("button", { name: "Copia de seguridad" }).click();
     const downloadPromise = controllerPanel.waitForEvent("download");
     await controllerPanel.getByRole("button", { name: "Exportar" }).click();
@@ -125,6 +171,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     const backup = JSON.parse(await readFile(backupFile, "utf8"));
     const saved = backup.workspaces.find((workspace) => workspace.name === "Trabajo").snapshot;
     assert.equal(saved.activeIndex, saved.tabs.findIndex((tab) => tab.url === `${origin}/same`));
+    await closeSettings(controllerPanel);
 
     await controllerPanel.evaluate((id) => chrome.windows.remove(id), source.sourceId);
     panel = controllerPanel;
@@ -154,19 +201,40 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
 
     await panel.getByLabel("Acciones para Personal").click();
     await panel.getByRole("menuitem", { name: "Renombrar" }).click();
-    await panel.getByLabel("Nombre").fill("En pausa");
+    await panel.getByRole("textbox", { name: "Nombre del espacio" }).fill("En pausa");
     await panel.getByRole("button", { name: "Guardar nombre" }).click();
     await panel.getByRole("button", { name: /Abrir En pausa, Abierto/ }).waitFor();
 
-    await panel.getByLabel("Acciones para En pausa").click();
-    await panel.getByRole("menuitem", { name: "Eliminar espacio" }).click();
-    await panel.getByRole("dialog").getByRole("button", { name: "Eliminar espacio" }).click();
+    const removePersonal = async () => {
+      await panel.getByLabel("Acciones para En pausa").click();
+      await panel.getByRole("menuitem", { name: "Eliminar espacio" }).click();
+      await panel.getByRole("dialog").getByText(/Tenés 1 pestaña abierta/).waitFor();
+    };
+    await removePersonal();
+    await panel.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
+    assert.equal(await draftPage.getByLabel("Borrador").inputValue(), "se conserva");
+
+    await removePersonal();
+    const destinationWindowId = await panel.evaluate(async (id) => {
+      const { windowId } = await chrome.tabs.get(id);
+      await chrome.tabs.create({ windowId, url: "chrome://settings/", active: false });
+      return windowId;
+    }, draftTab);
+    await panel.getByRole("dialog").getByRole("button", { name: "Eliminar y cerrar ventana" }).click();
+    await panel.getByRole("dialog").getByText(/Tenés 2 pestañas abiertas/).waitFor();
+    assert.equal(draftPage.isClosed(), false);
+
+    await panel.getByRole("dialog").getByRole("button", { name: "Eliminar y cerrar ventana" }).click();
     const removalToast = panel.getByRole("region", { name: "Notificaciones" }).getByText("Espacio eliminado.");
     await removalToast.waitFor();
     await panel.bringToFront();
     await removalToast.waitFor({ state: "hidden" });
-    assert.equal(await draftPage.getByLabel("Borrador").inputValue(), "se conserva");
+    assert.equal(draftPage.isClosed(), true);
+    assert.equal(await panel.evaluate(async (id) => (await chrome.windows.getAll()).some((window) => window.id === id),
+      destinationWindowId), false);
 
+    await openSettings(panel);
+    await panel.getByRole("button", { name: "Copia de seguridad" }).click();
     await panel.locator("input[type=file]").setInputFiles({
       name: "invalid.json", mimeType: "application/json", buffer: Buffer.from('{"version":1,"workspaces":[{}]}'),
     });
@@ -177,6 +245,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
       name: "next-desk.json", mimeType: "application/json", buffer: await readFile(backupFile),
     });
     await panel.getByText("Se importaron 2 espacios.").waitFor();
+    await closeSettings(panel);
     await until(async () => await panel.locator(".workspace-list > li").count() === 3, "Imported spaces did not appear");
 
     await context.close();
@@ -198,9 +267,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     await panel.getByRole("dialog").getByRole("button", { name: "Vincular esta ventana" }).click();
     await panel.getByRole("button", { name: /Abrir Personal, Esta ventana, 1 pestaña/ }).waitFor();
 
-    await panel.getByRole("button", { name: "Nuevo espacio" }).click();
-    await panel.getByLabel("Nombre").fill("Destino");
-    await panel.getByRole("button", { name: "Crear espacio" }).click();
+    await createNamedSpace(panel, "Destino");
     await panel.getByRole("button", { name: /Abrir Destino, Abierto/ }).waitFor();
     await panel.evaluate((tabId) => chrome.tabs.update(tabId, { active: true }), testTab);
     await panel.getByLabel("Acciones para Destino").click();
@@ -247,10 +314,7 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
       const { id: windowId } = await chrome.windows.getCurrent();
       await chrome.tabs.create({ windowId, url, active: false });
     }, url);
-    await panel.getByRole("button", { name: "Nuevo espacio" }).click();
-    await panel.getByLabel("Nombre").fill("Trabajo");
-    await panel.getByRole("checkbox", { name: "Usar las pestañas de esta ventana" }).check();
-    await panel.getByRole("button", { name: "Crear espacio" }).click();
+    await createNamedSpace(panel, "Trabajo", true);
     await panel.getByRole("button", { name: /Abrir Trabajo, Esta ventana, 1 pestaña/ }).waitFor();
     await context.close();
 
@@ -300,7 +364,7 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
     await panel.getByRole("button", { name: "Acciones para Trabajo" }).click();
     await panel.getByRole("menuitem", { name: "Renombrar" }).click();
     const longName = "PlanificaciónYDocumentaciónDeUnaSemanaCompletaDeInvestigaciónYDesarrollo";
-    await panel.getByLabel("Nombre").fill(longName);
+    await panel.getByRole("textbox", { name: "Nombre del espacio" }).fill(longName);
     await panel.getByRole("button", { name: "Guardar nombre" }).click();
     const open = panel.getByRole("button", { name: new RegExp(`Abrir ${longName}`) });
     await open.waitFor();
@@ -328,9 +392,7 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
     const panel = await context.newPage();
     await panel.goto(new URL("panel.html", worker.url()).href);
 
-    await panel.getByRole("button", { name: "Nuevo espacio" }).click();
-    await panel.getByLabel("Nombre").fill("Trabajo");
-    await panel.getByRole("button", { name: "Crear espacio" }).click();
+    await createNamedSpace(panel, "Trabajo");
     await panel.getByRole("button", { name: /Abrir Trabajo, Abierto, 0 pestañas/ }).waitFor();
 
     const workspacePage = await until(
@@ -356,7 +418,7 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
 
     await panel.getByRole("button", { name: "Acciones para Trabajo" }).click();
     await panel.getByRole("menuitem", { name: "Renombrar" }).click();
-    await panel.getByLabel("Nombre").fill("Trabajo & planificación");
+    await panel.getByRole("textbox", { name: "Nombre del espacio" }).fill("Trabajo & planificación");
     await panel.getByRole("button", { name: "Guardar nombre" }).click();
     await workspacePage.getByRole("heading", { name: "Trabajo & planificación" }).waitFor();
     assert.equal(await workspacePage.title(), "Trabajo & planificación");
@@ -403,12 +465,264 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
 
     await panel.getByRole("button", { name: "Acciones para Trabajo & planificación" }).click();
     await panel.getByRole("menuitem", { name: "Eliminar espacio" }).click();
-    await panel.getByRole("dialog").getByRole("button", { name: "Eliminar espacio" }).click();
+    await panel.getByRole("dialog").getByText(/Tenés 2 pestañas abiertas/).waitFor();
+    await panel.getByRole("dialog").getByRole("button", { name: "Eliminar y cerrar ventana" }).click();
     await panel.getByText("Espacio eliminado.", { exact: true }).waitFor();
     assert.deepEqual(await getWorkspaceTabs(), []);
-    const preserved = await panel.evaluate((id) => chrome.tabs.get(id), otherTab.id);
-    assert.equal(preserved.windowId, anchor.windowId);
-    assert.equal(preserved.pinned, true);
+    assert.equal(await panel.evaluate((id) => chrome.tabs.get(id).then(() => true, () => false), otherTab.id), false);
+    assert.equal(await panel.evaluate(async (id) => (await chrome.windows.getAll()).some((window) => window.id === id),
+      anchor.windowId), false);
+
+    await createNamedSpace(panel, "Solo encabezado");
+    await panel.getByRole("button", { name: /Abrir Solo encabezado, Abierto, 0 pestañas/ }).waitFor();
+    const emptyWindowId = await until(async () => {
+      const emptyPage = await Promise.all(context.pages().filter((page) => page.url().includes("/workspace-tab.html#"))
+        .map(async (page) => ({ page, title: await page.title() })));
+      const uri = emptyPage.find(({ title }) => title === "Solo encabezado")?.page.url();
+      return uri && await panel.evaluate(async (uri) =>
+        (await chrome.tabs.query({})).find((tab) => (tab.pendingUrl || tab.url) === uri)?.windowId, uri);
+    }, "The empty workspace window did not open");
+
+    await panel.getByRole("button", { name: "Acciones para Solo encabezado" }).click();
+    await panel.getByRole("menuitem", { name: "Eliminar espacio" }).click();
+    await panel.getByRole("button", { name: /Abrir Solo encabezado/ }).waitFor({ state: "hidden" });
+    assert.equal(await panel.getByRole("dialog", { name: "Eliminar espacio" }).count(), 0);
+    assert.equal(await panel.evaluate(async (id) => (await chrome.windows.getAll()).some((window) => window.id === id),
+      emptyWindowId), false);
+  } finally {
+    await context?.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("searches, edits and organizes workspaces with the macOS shortcuts", { timeout: 55_000 }, async () => {
+  const profile = await mkdtemp(resolve(tmpdir(), "next-desk-organization-"));
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true,
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    await context.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    await panel.emulateMedia({ reducedMotion: "reduce" });
+    await panel.goto(new URL("panel.html", worker.url()).href);
+    await panel.evaluate(async () => {
+      const make = (name, url) => ({ name, snapshot: { tabs: [{ url, pinned: false, groupIndex: null }], groups: [], activeIndex: 0 } });
+      const response = await chrome.runtime.sendMessage({ type: "import", content: JSON.stringify({
+        version: 1, workspaces: [
+          make("Planificación", "https://docs.example.test/plan"),
+          make("Ingeniería", "https://git.example.test/code"),
+          make("Archivada", "https://archive.example.test/history"),
+        ],
+      }) });
+      if (response.error) throw new Error(response.error);
+    });
+
+    const openPlanning = () => panel.getByRole("button", { name: /Abrir Planificación/ });
+    await openPlanning().waitFor();
+    assert.equal(await openPlanning().getAttribute("aria-keyshortcuts"), "Meta+Enter");
+    await openPlanning().press("F2");
+    const field = panel.getByRole("textbox", { name: "Nombre del espacio" });
+    assert.equal(await field.count(), 0);
+    await openPlanning().press("Meta+Enter");
+    await field.waitFor();
+    await field.press("Escape");
+    await field.waitFor({ state: "hidden" });
+
+    await panel.keyboard.press("/");
+    const search = panel.getByRole("searchbox", { name: "Buscar espacios" });
+    assert.equal(await search.evaluate((input) => input === document.activeElement), true);
+    await search.fill("planificacion");
+    assert.equal(await panel.locator("mark").textContent(), "Planificación");
+    for (const width of [320, 380, 768]) {
+      await panel.setViewportSize({ width, height: 800 });
+      const create = await panel.getByRole("button", { name: "Nuevo espacio", exact: true }).boundingBox();
+      const settings = await panel.getByRole("button", { name: "Ajustes" }).boundingBox();
+      const options = await panel.getByRole("button", { name: "Opciones de Nuevo espacio" }).boundingBox();
+      assert.ok(Math.abs(create.y - settings.y) <= 1);
+      assert.equal(create.y, options.y);
+      assert.ok(Math.abs(create.x + create.width - options.x) <= 1);
+      assert.ok(create.width < width / 2);
+      assert.ok(create.height >= 44 && settings.height >= 44);
+      assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    await panel.setViewportSize({ width: 320, height: 800 });
+    const settingsIcon = panel.getByRole("button", { name: "Ajustes", exact: true });
+    const sectionIcon = panel.getByRole("button", { name: "Nueva sección", exact: true });
+    for (const [button, label] of [[settingsIcon, "Ajustes"], [sectionIcon, "Nueva sección"]]) {
+      assert.equal((await button.innerText()).trim(), "");
+      assert.ok((await button.boundingBox()).width >= 44);
+      await button.hover();
+      const tooltip = panel.getByRole("tooltip").filter({ hasText: label });
+      await tooltip.waitFor();
+      await tooltip.locator('[data-slot="tooltip-arrow"]').waitFor();
+      assert.ok((await tooltip.boundingBox()).height <= 30);
+    }
+    await panel.getByRole("heading", { name: "Tus espacios" }).hover();
+    const creationOptions = panel.getByRole("button", { name: "Opciones de Nuevo espacio", exact: true });
+    const splitRadius = await creationOptions.evaluate((trigger) => {
+      const group = trigger.parentElement;
+      const style = getComputedStyle(group);
+      const probe = document.createElement("span");
+      probe.style.borderRadius = "var(--radius-control)";
+      group.append(probe);
+      const tokenRadius = getComputedStyle(probe).borderTopRightRadius;
+      probe.remove();
+      return { actual: style.borderTopRightRadius, token: tokenRadius };
+    });
+    assert.equal(splitRadius.actual, splitRadius.token);
+    await creationOptions.press("Enter");
+    await panel.getByRole("menuitem", { name: "Crear con esta ventana" }).waitFor();
+    await panel.keyboard.press("Escape");
+    await panel.getByRole("menu").waitFor({ state: "hidden" });
+    await openSettings(panel);
+    await panel.getByRole("button", { name: "Copia de seguridad" }).waitFor();
+    const back = await panel.getByRole("button", { name: "Volver a los espacios" }).boundingBox();
+    const settingsTitle = await panel.getByRole("heading", { name: "Ajustes" }).boundingBox();
+    assert.ok(back.y + back.height < settingsTitle.y, "Ajustes debe quedar debajo de Volver");
+    assert.equal(await search.isVisible(), false);
+    await closeSettings(panel);
+    assert.equal(await search.inputValue(), "planificacion");
+    assert.equal(await panel.getByRole("button", { name: /Abrir Ingeniería/ }).count(), 0);
+    await search.fill("ingenieria git.example");
+    assert.deepEqual(await panel.locator("mark").allTextContents(), ["Ingeniería", "git.example"]);
+    await search.press("Enter");
+    await panel.getByRole("button", { name: /Abrir Ingeniería, Abierto/ }).waitFor();
+
+    await search.fill("");
+    await panel.getByRole("button", { name: "Abiertos", exact: true }).click();
+    assert.equal(await openPlanning().count(), 0);
+    await panel.getByRole("button", { name: "Guardados", exact: true }).click();
+    assert.equal(await panel.getByRole("button", { name: /Abrir Ingeniería/ }).count(), 0);
+    await panel.getByRole("button", { name: "Todos", exact: true }).click();
+
+    await startNewSpace(panel);
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "Espacio 1");
+    await field.press("Escape");
+    await startNewSpace(panel);
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "Espacio 2");
+    await field.press("Escape");
+    await openPlanning().locator("[data-workspace-name]").dblclick();
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "Planificación");
+    await field.press("Escape");
+    await openPlanning().locator("[data-workspace-name]").click();
+    const planningOpen = panel.getByRole("button", { name: /Abrir Planificación, Abierto/ });
+    await planningOpen.waitFor();
+    const nameRect = await planningOpen.locator("[data-workspace-name]").boundingBox();
+    const status = planningOpen.locator(".workspace-status");
+    await status.getByText("Abierto", { exact: true }).waitFor();
+    const statusRect = await status.boundingBox();
+    assert.ok(statusRect.x >= nameRect.x + nameRect.width);
+    assert.ok(Math.abs(statusRect.y + statusRect.height / 2 - nameRect.y - nameRect.height / 2) <= 4);
+    const detailsMenu = panel.getByRole("button", { name: "Acciones para Planificación" });
+    const planningRow = panel.locator(".workspace-row").filter({ hasText: "Planificación" });
+    const originalHeight = (await planningRow.boundingBox()).height;
+    const background = (element) => element.evaluate((node) => getComputedStyle(node).backgroundColor);
+    const transparent = "rgba(0, 0, 0, 0)";
+    await panel.emulateMedia({ reducedMotion: "no-preference" });
+    await planningOpen.hover();
+    assert.notEqual(await background(planningRow), transparent);
+    assert.equal(await background(planningOpen), transparent);
+    await panel.getByRole("heading", { name: "Tus espacios" }).hover();
+    assert.equal(await background(planningRow), transparent);
+    assert.equal(await background(planningOpen), transparent);
+    await panel.emulateMedia({ reducedMotion: "reduce" });
+    await detailsMenu.hover();
+    await panel.getByRole("tooltip").filter({ hasText: "Acciones" }).waitFor();
+    const menuBackground = await detailsMenu.evaluate((trigger) => getComputedStyle(trigger).backgroundColor);
+    assert.equal(menuBackground, "rgba(0, 0, 0, 0)");
+    assert.equal(await planningRow.locator("time").count(), 0);
+    await detailsMenu.click();
+    await panel.getByRole("menuitem", { name: "Más detalles" }).click();
+    const detailsDialog = panel.getByRole("dialog", { name: "Detalles del espacio" });
+    await detailsDialog.getByText("Planificación", { exact: true }).waitFor();
+    assert.equal((await planningRow.boundingBox()).height, originalHeight);
+    assert.equal(await planningRow.locator("time").count(), 0);
+    const dates = detailsDialog.locator("time");
+    await dates.nth(1).waitFor();
+    const firstDate = await dates.first().boundingBox();
+    const secondDate = await dates.last().boundingBox();
+    assert.ok(firstDate.y < secondDate.y && Math.abs(firstDate.x - secondDate.x) <= 1);
+    await panel.keyboard.press("Escape");
+    await detailsDialog.waitFor({ state: "hidden" });
+    await until(() => detailsMenu.evaluate((button) => document.activeElement === button),
+      "Cerrar los detalles debe devolver el foco a las acciones del espacio");
+
+    await panel.getByRole("button", { name: "Acciones para Espacio 1" }).click();
+    await panel.getByRole("menuitem", { name: "Más detalles" }).click();
+    await detailsDialog.getByText("Creación", { exact: true }).waitFor();
+    await detailsDialog.getByRole("button", { name: "Cerrar detalles" }).click();
+    await detailsDialog.waitFor({ state: "hidden" });
+
+    for (const name of ["Equipo", "Archivo"]) {
+      await panel.getByRole("button", { name: "Nueva sección" }).click();
+      const sectionName = panel.getByRole("textbox", { name: "Nombre de la sección" });
+      await sectionName.fill(name);
+      await sectionName.press("Enter");
+      await panel.getByRole("heading", { name, exact: true }).waitFor();
+    }
+
+    await panel.getByRole("heading", { name: "Equipo", exact: true }).dblclick();
+    const renameSection = panel.getByRole("textbox", { name: "Nombre de la sección" });
+    await renameSection.fill("Producto");
+    await renameSection.press("Enter");
+    const product = panel.getByRole("region", { name: "Producto", exact: true });
+    await product.waitFor();
+    const productName = product.getByRole("button", { name: "Producto", exact: true });
+    await until(() => productName.evaluate((button) => document.activeElement === button),
+      "El encabezado renombrado debe recuperar el foco");
+    const nameBox = await productName.boundingBox();
+    const gripBox = await product.locator(".section-grip svg").boundingBox();
+    assert.ok(Math.abs(nameBox.y + nameBox.height / 2 - gripBox.y - gripBox.height / 2) <= 1,
+      "El agarre debe quedar centrado con el nombre");
+    await panel.getByRole("button", { name: "Acciones para Ingeniería" }).click();
+    await panel.getByRole("menuitem", { name: "Mover a Producto" }).click();
+    await product.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
+
+    const sort = panel.getByRole("button", { name: "Ordenar espacios de Producto" });
+    assert.equal(await sort.innerText(), "");
+    assert.equal(await sort.locator("svg").count(), 1);
+    const sortingStyles = await sort.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.borderTopColor, style.boxShadow];
+    });
+    assert.deepEqual(sortingStyles, ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none"]);
+    await sort.focus();
+    await panel.getByRole("tooltip").filter({ hasText: "Ordenar" }).waitFor();
+    await sort.press("Enter");
+    await panel.getByRole("menuitem", { name: "Última modificación" }).click();
+    await panel.getByRole("button", { name: "Acciones de sección Producto" }).click();
+    const dissolve = panel.getByRole("menuitem", { name: "Disolver sección" });
+    assert.equal(await dissolve.getAttribute("data-tone"), "danger");
+    assert.equal(await dissolve.locator("svg").count(), 1);
+    assert.equal(await panel.getByRole("menu").getByRole("separator").count(), 1);
+    await panel.keyboard.press("Escape");
+
+    await panel.evaluate(async () => {
+      const { workspaces, workspaceCatalog } = await chrome.storage.local.get(["workspaces", "workspaceCatalog"]);
+      const archived = workspaces.find((workspace) => workspace.name === "Archivada");
+      workspaceCatalog.activity[archived.id] = { updatedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 };
+      await chrome.storage.local.set({ workspaceCatalog });
+    });
+    const inactive = panel.getByRole("region", { name: "Sin actividad", exact: true });
+    await inactive.getByRole("button", { name: /Sin cambios en 30 días/ }).click();
+    await inactive.getByRole("button", { name: /Abrir Archivada/ }).waitFor();
+
+    const archive = panel.getByRole("region", { name: "Archivo", exact: true });
+    await product.getByRole("button", { name: /Abrir Ingeniería/ }).getByText("1 pestaña", { exact: true })
+      .dragTo(archive.getByRole("heading", { name: "Archivo", exact: true }));
+    await archive.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
+    await archive.locator(".section-grip").dragTo(product.getByRole("heading", { name: "Producto", exact: true }),
+      { targetPosition: { x: 10, y: 3 } });
+    await panel.waitForFunction(async () => {
+      const { workspaceCatalog } = await chrome.storage.local.get("workspaceCatalog");
+      return workspaceCatalog.sections.map((section) => section.name).join(",") === "Archivo,Producto";
+    });
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });

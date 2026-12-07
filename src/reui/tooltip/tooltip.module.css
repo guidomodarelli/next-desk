@@ -1,0 +1,34 @@
+.tooltip {
+  --tooltip-x: 0px;
+  --tooltip-y: 0px;
+  z-index: 90;
+  max-inline-size: min(20rem, var(--radix-tooltip-content-available-width));
+  padding: .375rem .75rem;
+  border-radius: .375rem;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: .75rem;
+  line-height: 1rem;
+  text-wrap: balance;
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+  animation: tooltip-enter var(--duration-fast) var(--ease-enter);
+}
+.tooltip[data-side="top"] { --tooltip-y: .25rem; }
+.tooltip[data-side="bottom"] { --tooltip-y: -.25rem; }
+.tooltip[data-side="left"] { --tooltip-x: .25rem; }
+.tooltip[data-side="right"] { --tooltip-x: -.25rem; }
+.tooltip[data-state="closed"] {
+  pointer-events: none;
+  animation: tooltip-exit var(--duration-instant) var(--ease-standard);
+}
+.arrow { display: block; fill: var(--foreground); }
+
+@keyframes tooltip-enter {
+  from { opacity: 0; transform: translate(var(--tooltip-x), var(--tooltip-y)) scale(.95); }
+}
+@keyframes tooltip-exit {
+  to { opacity: 0; transform: scale(.95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tooltip, .tooltip[data-state="closed"] { animation: none; }
+}
