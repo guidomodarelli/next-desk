@@ -2,20 +2,19 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { FormEvent, MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowDownToLine, ArrowLeft, Ellipsis, Info, Link2, PanelsTopLeft, Pencil, Plus, Settings, Trash2 } from "lucide-react";
-import "./arc/foundation.css";
+import "./reui/theme.css";
 import "./panel.css";
-import { Accordion } from "./arc/accordion/accordion";
-import { Alert } from "./arc/alert/alert";
-import { Badge } from "./arc/badge/badge";
-import { Button } from "./arc/button/button";
-import { Dialog, DialogClose, DialogContent } from "./arc/dialog/dialog";
-import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
-import { EmptyState } from "./arc/empty-state/empty-state";
-import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
-import type { FileDropzoneUpload } from "./arc/file-dropzone/file-dropzone";
-import { SplitButton } from "./arc/split-button/split-button";
+import { Accordion } from "./reui/accordion/accordion";
+import { Alert } from "./reui/alert/alert";
+import { Badge } from "./reui/badge/badge";
+import { Button } from "./reui/button/button";
+import { Dialog, DialogClose, DialogContent } from "./reui/dialog/dialog";
+import { DropdownMenu } from "./reui/dropdown-menu/dropdown-menu";
+import { EmptyState } from "./reui/empty-state/empty-state";
+import { FileDropzone } from "./reui/file-dropzone/file-dropzone";
+import { SplitButton } from "./reui/split-button/split-button";
 import { Tooltip } from "./reui/tooltip/tooltip";
-import { ToastStack, ToastStackProvider, useToastStack } from "./arc/toast-stack/toast-stack";
+import { Notifications, toast } from "./reui/sonner/sonner";
 import { DriveSyncControls } from "./drive-sync-controls";
 import { InlineNameEditor } from "./inline-name-editor";
 import { ActivityDate, Highlight, WorkspaceBrowser } from "./workspace-browser";
@@ -291,7 +290,6 @@ function Panel() {
   }
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  const { toast } = useToastStack();
   const [dialog, setDialog] = useState<{ selection: DialogState; version: number; open: boolean }>();
   const [dialogError, setDialogError] = useState("");
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -330,7 +328,7 @@ function Panel() {
         const pending = await request<{ tabId: number } | null>(MESSAGE.TAKE_MOVE_REQUEST);
         if (active && pending) openDialog({ type: "move", tabId: pending.tabId }, null);
       } catch {
-        if (active) toast({ type: "error", title: "No se pudo abrir el selector para mover la pestaña." });
+        if (active) toast.error("No se pudo abrir el selector para mover la pestaña.");
       }
     }
 
@@ -346,7 +344,7 @@ function Panel() {
       active = false;
       chrome.storage.onChanged.removeListener(onChange);
     };
-  }, [openDialog, request, toast]);
+  }, [openDialog, request]);
 
   /** Waits for the worker result before reporting success or dismissing a dialog. */
   const perform = useCallback(async <Result,>(
@@ -366,29 +364,28 @@ function Panel() {
       const result = await operation();
       const warning = (result as { warning?: string } | undefined)?.warning;
       const title = warning ?? success(result);
-      if (title) toast({ type: warning ? "warning" : "success", title });
+      if (warning) toast.warning(warning);
+      else if (title) toast.success(title);
       options.afterSuccess?.(result);
       await refresh();
     } catch (error) {
       const message = error instanceof Error ? error.message : "No se pudo completar la acción.";
       if (options.inDialog) setDialogError(message);
       else if (options.file) throw error;
-      else toast({ type: "error", title: message });
+      else toast.error(message);
     } finally {
       running.current = false;
       setBusy(false);
     }
-  }, [refresh, toast]);
+  }, [refresh]);
 
-  const importBackup: FileDropzoneUpload = async (item, { signal }) => {
-    const file = item.file;
-    if (!file) throw new Error("Elegí una copia de Next Desk.");
+  async function importBackup(file: File, signal: AbortSignal) {
     await perform(async () => {
       const content = await file.text();
       signal.throwIfAborted();
       return request<{ count: number }>(MESSAGE.IMPORT, { content });
     }, ({ count }) => count === 1 ? "Se importó 1 espacio." : `Se importaron ${count} espacios.`, { file: true });
-  };
+  }
 
   async function submitDialog() {
     const selection = dialog?.selection;
@@ -457,7 +454,7 @@ function Panel() {
   return <main className="panel">
     <div className="panel-content" hidden={settingsOpen}>
       <header className="workspace-create-actions">
-        {!hasCurrent && !loading ? <SplitButton actionRef={newButton} label="Nuevo espacio" variant="accent"
+        {!hasCurrent && !loading ? <SplitButton actionRef={newButton} label="Nuevo espacio"
           menuLabel="Opciones de Nuevo espacio" disabled={busy} icon={<Plus size={16} />}
           onClick={() => void createWorkspace(false)}
           actions={[{ label: "Crear con esta ventana", icon: <PanelsTopLeft size={15} />,
@@ -466,7 +463,7 @@ function Panel() {
           <Plus size={16} aria-hidden="true" /> Nuevo espacio
         </Button>}
         <Tooltip content="Ajustes" side="left">
-          <Button ref={settingsTrigger} className="workspace-icon-action" variant="ghost" disabled={busy}
+          <Button ref={settingsTrigger} size="icon" variant="ghost" disabled={busy}
             type="button" aria-label="Ajustes" onClick={() => showSettings(true)}>
             <Settings size={17} aria-hidden="true" />
           </Button>
@@ -514,17 +511,17 @@ function Panel() {
         </Button>
         <h1 id="settings-title" ref={settingsTitle} tabIndex={-1}>Ajustes</h1>
       </header>
-    <Accordion defaultOpen={-1} endBorder={false} items={[{ title: "Copia de seguridad", content: <div className="backup-actions">
+    <Accordion defaultOpen={-1} endBorder={false} items={[{ id: "backup", title: "Copia de seguridad", content: <div className="backup-actions">
       <Button variant="secondary" disabled={busy} onClick={() => void perform(async () => {
         saveBackup(await request(MESSAGE.EXPORT));
       }, () => "Copia preparada para descargar.")}>
         <ArrowDownToLine aria-hidden="true" /> Exportar
       </Button>
-      <FileDropzone accept=".json,application/json" multiple={false} maxFiles={1} maxSize={BACKUP_FILE_LIMIT}
+      <FileDropzone accept=".json,application/json" maxSize={BACKUP_FILE_LIMIT}
         disabled={busy} label="Importar copia" dropLabel="Soltá la copia"
         description="Los espacios de la copia se agregan a tu lista."
         note={`JSON de hasta ${BACKUP_LIMIT_MB} MB`} onUpload={importBackup} />
-    </div> }, { title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> }]} />
+    </div> }, { id: "drive-sync", title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> }]} />
     </section>}
 
     {dialog?.selection.type === "move" &&
@@ -567,8 +564,8 @@ function applyTheme() {
 applyTheme();
 scheme.addEventListener("change", applyTheme);
 createRoot(document.getElementById("root")!).render(
-  <ToastStackProvider duration={TOAST_DURATION_MS} limit={1}>
+  <>
     <Panel />
-    <ToastStack label="Notificaciones" position="bottom-center" visibleToasts={1} hotkey={false} />
-  </ToastStackProvider>,
+    <Notifications duration={TOAST_DURATION_MS} />
+  </>,
 );

@@ -1,0 +1,27 @@
+.overlay { position: fixed; inset: 0; z-index: 49; background: rgb(0 0 0 / .28); backdrop-filter: blur(2px); }
+.content {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  z-index: 50;
+  display: grid;
+  gap: var(--space-4);
+  inline-size: min(calc(100% - 2rem), 24rem);
+  max-block-size: calc(100% - 2rem);
+  overflow: auto;
+  padding: var(--space-4);
+  border-radius: var(--reui-radius-xl);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-floating);
+  translate: -50% -50%;
+}
+.content:focus-visible { outline: none; }
+.header { display: grid; gap: var(--space-2); padding-inline-end: 2rem; }
+.title { margin: 0; font-size: var(--text-base); font-weight: 500; overflow-wrap: anywhere; }
+.description { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.content > .close { position: absolute; inset: var(--space-3) var(--space-3) auto auto; inline-size: 2rem; padding: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .overlay[data-state="open"] { animation: enter var(--duration-fast); }
+  .content[data-state="open"] { animation: enter var(--duration-fast); }
+}
+@keyframes enter { from { opacity: 0; } }

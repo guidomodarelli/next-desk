@@ -1,0 +1,22 @@
+.item { border-block-start: 1px solid var(--border-subtle); }
+.accordion[data-end-border="true"] .item:last-child { border-block-end: 1px solid var(--border-subtle); }
+.heading { margin: 0; font: inherit; }
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  text-align: start;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.trigger svg { flex: none; color: var(--text-muted); }
+.trigger[data-state="open"] svg { transform: rotate(180deg); }
+.body { padding-block: 0 var(--space-3); }

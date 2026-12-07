@@ -2,7 +2,7 @@
 
 // Adapted from the ReUI toolbar example and the shadcn/ui Radix tooltip it uses.
 // https://reui.io/components/tooltip/c-tooltip-8
-// https://ui.shadcn.com/r/styles/radix-vega/tooltip.json
+// https://ui.shadcn.com/r/styles/radix-nova/tooltip.json
 
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";

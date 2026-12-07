@@ -2,15 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import {
   ArrowDown, ArrowDownAZ, ArrowDownWideNarrow, ArrowUp, Check, CircleDot, Clock, Ellipsis,
-  FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListOrdered, Pencil, SearchX,
+  Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListFilter, ListOrdered, Pencil, SearchX,
 } from "lucide-react";
-import { Accordion } from "./arc/accordion/accordion";
-import { Button } from "./arc/button/button";
-import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
-import { EmptyState } from "./arc/empty-state/empty-state";
-import { SearchField } from "./arc/search-field/search-field";
-import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { Skeleton } from "./arc/skeleton/skeleton";
+import { Accordion } from "./reui/accordion/accordion";
+import { Button } from "./reui/button/button";
+import { DropdownMenu } from "./reui/dropdown-menu/dropdown-menu";
+import { EmptyState } from "./reui/empty-state/empty-state";
+import { SearchField } from "./reui/search-field/search-field";
+import { Skeleton } from "./reui/skeleton/skeleton";
 import { Tooltip } from "./reui/tooltip/tooltip";
 import { InlineNameEditor } from "./inline-name-editor";
 import { DraggableSection, DraggableWorkspace, useWorkspaceDrag } from "./workspace-drag";
@@ -237,15 +236,15 @@ export function WorkspaceBrowser({
 
     return <DraggableSection key={section.id} id={section.id} name={section.name}
       enabled={draggingEnabled} custom={custom} acceptsWorkspaces={section.id !== INACTIVE_SECTION}
-      manual={sort === CATALOG_SORT.MANUAL}
-      renderHeading={(grip) => editingSection ? <InlineNameEditor label="Nombre de la sección" initialName={section.name}
+      manual={sort === CATALOG_SORT.MANUAL}>
+      {editingSection ? <InlineNameEditor label="Nombre de la sección" initialName={section.name}
         onSave={(name) => changeCatalog({ action: "rename-section", sectionId: section.id, name })}
         onClose={closeSectionEditor} />
         : <div className="workspace-group-heading">
-          <h2 className="workspace-group-title">{grip}{custom ? <Button variant="ghost" size="sm" className="workspace-section-name" disabled={busy}
+          <h2 className="workspace-group-title">{custom ? <Button variant="ghost" size="sm" className="workspace-section-name" disabled={busy}
             onClick={(event) => { if (event.detail === 0) startSectionEdit(section, true); }}
             onDoubleClick={() => startSectionEdit(section, true)}
-            title="Doble clic para renombrar">{section.name}</Button> : section.name}</h2>
+            title="Doble clic para renombrar"><Folder size={14} aria-hidden="true" /> {section.name}</Button> : section.name}</h2>
           <div className="workspace-section-toolbar">
             <DropdownMenu label="Ordenar" variant="ghost" iconOnly icon={<ArrowDownWideNarrow size={16} />}
               accessibleLabel={`Ordenar espacios de ${section.name}`} items={sortOptions} />
@@ -254,10 +253,10 @@ export function WorkspaceBrowser({
                 iconOnly icon={<Ellipsis size={16} />} items={actions} />
             </div>}
           </div>
-        </div>}>
+        </div>}
       {section.id === INACTIVE_SECTION
         ? <Accordion key={filtering ? "filtered" : "all"} defaultOpen={filtering ? 0 : -1} endBorder={false}
-          items={[{ title: `Sin cambios en ${INACTIVITY_DAYS} días · ${entries.length}`, content: list }]} />
+          items={[{ id: INACTIVE_SECTION, title: `Sin cambios en ${INACTIVITY_DAYS} días · ${entries.length}`, content: list }]} />
         : list}
     </DraggableSection>;
   }
@@ -268,7 +267,7 @@ export function WorkspaceBrowser({
     <div className="workspace-group-heading">
       <h1 id="workspaces-heading">Tus espacios</h1>
       <Tooltip content="Nueva sección" side="left">
-        <Button ref={newSectionButton} size="sm" className="workspace-icon-action" variant="ghost" disabled={busy}
+        <Button ref={newSectionButton} size="icon" variant="ghost" disabled={busy}
           type="button" aria-label="Nueva sección" onClick={() => {
             sectionFocus.current = "new";
             setQuery("");
@@ -284,9 +283,13 @@ export function WorkspaceBrowser({
     {(workspaces.length > 0 || filtering) && <>
       <SearchField ref={search} label="Buscar espacios" placeholder="Nombre o dominio" value={query}
         clearLabel="Limpiar búsqueda" onValueChange={setQuery} onKeyDown={searchKey}
-        aria-keyshortcuts="/" autoComplete="off" spellCheck={false} />
-      <SegmentedControl label="Estado de los espacios" options={[...FILTERS]} value={filter}
-        onValueChange={(value) => setFilter(value as WorkspaceFilter)} fullWidth />
+        aria-keyshortcuts="/" autoComplete="off" spellCheck={false}
+        endAction={<DropdownMenu label="Filtrar por estado"
+          accessibleLabel={`Filtrar por estado. ${FILTERS.find((option) => option.value === filter)?.label}`}
+          iconOnly variant="ghost" triggerClassName={filter === "all" ? undefined : "workspace-filter-active"}
+          icon={<ListFilter size={16} />} items={FILTERS.map((option) => ({
+            label: option.label, checked: option.value === filter, onSelect: () => setFilter(option.value),
+          }))} />} />
       <p className={filtering && matches.length ? "workspace-search-note" : "workspace-search-announcement"} role="status">
         {filtering ? countMessage : ""}
       </p>

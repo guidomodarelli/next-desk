@@ -1,0 +1,77 @@
+/* ReUI's Nova preview uses Inter and shadcn/ui's Neutral palette. */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter-latin.woff2") format("woff2");
+}
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --surface: oklch(1 0 0);
+  --surface-raised: oklch(1 0 0);
+  --surface-muted: oklch(0.97 0 0);
+  --text-secondary: oklch(0.556 0 0);
+  --text-muted: oklch(0.556 0 0);
+  --border: oklch(0.922 0 0);
+  --info: #176386;
+  --danger: #b4233c;
+  --warning: #86570d;
+}
+:root[data-theme="dark"] {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --surface: oklch(0.205 0 0);
+  --surface-raised: oklch(0.205 0 0);
+  --surface-muted: oklch(0.269 0 0);
+  --text-secondary: oklch(0.708 0 0);
+  --text-muted: oklch(0.708 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --info: #75c7f2;
+  --danger: #fb8295;
+  --warning: #f3c677;
+}
+
+:root {
+  --border-subtle: color-mix(in oklab, var(--border) 70%, var(--background));
+  --reui-radius: .625rem;
+  --reui-radius-sm: calc(var(--reui-radius) - .25rem);
+  --reui-radius-md: calc(var(--reui-radius) - .125rem);
+  --reui-radius-xl: calc(var(--reui-radius) + .25rem);
+  --reui-control-sm: 1.75rem;
+  --reui-control: 2rem;
+  --reui-control-lg: 2.25rem;
+  --font-body: Inter, ui-sans-serif, system-ui, sans-serif;
+  --text-xs: .75rem;
+  --text-sm: .875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --leading-body: 1.5;
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --ease-enter: ease-out;
+  --ease-standard: ease-in-out;
+  --shadow-floating: 0 8px 20px rgb(0 0 0 / .12);
+}
+
+:where(button, input, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-outline);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

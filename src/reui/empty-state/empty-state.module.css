@@ -1,0 +1,5 @@
+.empty { display: grid; justify-items: center; gap: var(--space-2); padding: 2rem var(--space-3); text-align: center; }
+.media { display: grid; place-items: center; color: var(--text-muted); }
+.media svg { inline-size: 1.25rem; block-size: 1.25rem; }
+.title { margin: 0; font-size: var(--text-base); font-weight: 550; }
+.description { max-inline-size: 26ch; margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }

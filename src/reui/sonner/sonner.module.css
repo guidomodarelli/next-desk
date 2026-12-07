@@ -1,0 +1,11 @@
+.container[data-sonner-toaster] {
+  --normal-bg: var(--surface-raised);
+  --normal-border: var(--border);
+  --normal-text: var(--foreground);
+  font-family: var(--font-body);
+}
+.container [data-sonner-toast] { border-radius: var(--reui-radius-md); }
+.container [data-close-button] { color: var(--text-secondary); }
+.container [data-type="success"] [data-icon] { color: var(--accent-text); }
+.container [data-type="warning"] [data-icon] { color: var(--warning); }
+.container [data-type="error"] [data-icon] { color: var(--danger); }

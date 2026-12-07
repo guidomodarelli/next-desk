@@ -19,8 +19,8 @@ La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **R
 - Cada ventana de un espacio muestra su nombre en la primera pestaña no fijada. Las pestañas web que decidiste fijar siguen delante. Next Desk recupera la pestaña identificadora si la cerrás, la movés, la fijás o navegás a otro sitio desde ella.
 - Seleccioná un espacio en el panel para enfocarlo. Si está cerrado, se abre una ventana con sus páginas, orden, pestañas fijadas, grupos y pestaña activa.
 - Un clic en el nombre abre el espacio. Doble clic edita en la fila. También podés abrir con Enter y editar con ⌘ + Enter en macOS o F2 en Windows y Linux.
-- Buscá por nombre o dominio de una pestaña guardada. Escribí **/** para enfocar la búsqueda, usá **Abiertos** o **Guardados** para filtrar, y pulsá Enter si hay una sola coincidencia.
-- Creá secciones y mové espacios entre ellas desde sus acciones. Cada sección puede ordenarse manualmente, por estado, por nombre o por fecha de apertura o modificación. Arrastrá la fila de un espacio o el encabezado de una sección para moverlos. Consultá las fechas registradas desde **Más detalles** en las acciones de un espacio. Los espacios cerrados sin actividad conocida durante 30 días aparecen en **Sin actividad**. Las secciones, el orden y las fechas pertenecen a esa instalación.
+- Buscá por nombre o dominio de una pestaña guardada. Escribí **/** para enfocar la búsqueda, elegí **Abiertos** o **Guardados** desde el icono de filtro junto al buscador, y pulsá Enter si hay una sola coincidencia.
+- Creá secciones y mové espacios entre ellas desde sus acciones. Cada sección puede ordenarse manualmente, por estado, por nombre o por fecha de apertura o modificación. Arrastrá la fila de un espacio o la superficie libre de una sección para moverlos. Consultá las fechas registradas desde **Más detalles** en las acciones de un espacio. Los espacios cerrados sin actividad conocida durante 30 días aparecen en **Sin actividad**. Las secciones, el orden y las fechas pertenecen a esa instalación.
 - Desde el menú **•••** de cada fila podés renombrar un espacio, mover la pestaña activa a otro espacio o eliminar el espacio. Al eliminar un espacio abierto, su ventana se cierra. Si hay otras pestañas abiertas, Next Desk muestra cuántas se cerrarán y pide confirmación.
 - Presioná **Ctrl + Mayús + Y** en Windows o Linux, o **⌘ + Mayús + Y** en macOS, para alternar entre los últimos dos espacios que usaste. Podés cambiar la combinación en `chrome://extensions/shortcuts`.
 - Hacé clic derecho sobre una pestaña y elegí **Mover a Next Desk…** para abrir el selector de destinos. El menú de la barra de pestañas está disponible desde Chrome 150. En versiones anteriores, la misma acción aparece con clic derecho dentro de la página.
@@ -34,7 +34,7 @@ El guardado es automático y local al perfil de Chrome. Los espacios se abren a 
 
 ## Compilar y verificar
 
-El panel usa Arc UI Free. Los tooltips siguen el [ejemplo de barra de herramientas de ReUI](https://reui.io/components/tooltip/c-tooltip-8), con las [licencias MIT de ReUI y shadcn/ui](extension/TOOLTIP-LICENSES.txt). El código de Arc se copia desde el registro oficial y se mantiene en [src/arc](src/arc/). La distribución incluye la [licencia MIT de Arc](extension/ARC-LICENSE.txt). Los ajustes locales permiten dar nombres accesibles a las acciones, traducir mensajes de importación y desactivar la selección de archivos durante una operación.
+El panel usa los componentes gratuitos de [ReUI](https://reui.io/components) y las primitivas de shadcn/ui que componen sus ejemplos. Las adaptaciones están en [src/reui](src/reui/) y usan el estilo Nova con Inter. La extensión incluye las [licencias MIT de ReUI y shadcn/ui](extension/REUI-LICENSES.txt) y la [licencia SIL de Inter](extension/INTER-LICENSE.txt).
 
 Con Node.js 22 o posterior y pnpm 10.32.1, ejecutá estos comandos desde esta carpeta:
 

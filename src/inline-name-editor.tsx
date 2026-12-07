@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Check, X } from "lucide-react";
-import { Button } from "./arc/button/button";
-import { Input } from "./arc/input/input";
+import { Button } from "./reui/button/button";
+import { Input } from "./reui/input/input";
 import { Tooltip } from "./reui/tooltip/tooltip";
 import { NAME_LIMIT } from "../extension/workspace-model.js";
 
@@ -60,12 +60,12 @@ export function InlineNameEditor({ label, initialName, onSave, onClose }: Inline
     <Input ref={field} label={label} hideLabel value={name} readOnly={busy} maxLength={NAME_LIMIT} autoComplete="off"
       error={error || undefined} onChange={(event) => { setName(event.target.value); setError(""); }} />
     <Tooltip content="Guardar nombre">
-      <Button size="sm" type="submit" loading={busy} aria-label="Guardar nombre">
+      <Button size="icon" type="submit" loading={busy} aria-label="Guardar nombre">
         <Check size={15} aria-hidden="true" />
       </Button>
     </Tooltip>
     <Tooltip content="Cancelar edición">
-      <Button size="sm" type="button" variant="ghost" disabled={busy} onClick={onClose}
+      <Button size="icon" type="button" variant="ghost" disabled={busy} onClick={onClose}
         aria-label="Cancelar edición">
         <X size={15} aria-hidden="true" />
       </Button>

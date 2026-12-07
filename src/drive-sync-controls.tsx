@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cloud } from "lucide-react";
-import { Alert } from "./arc/alert/alert";
-import { Button } from "./arc/button/button";
-import { Skeleton } from "./arc/skeleton/skeleton";
-import { useToastStack } from "./arc/toast-stack/toast-stack";
+import { Alert } from "./reui/alert/alert";
+import { Button } from "./reui/button/button";
+import { Skeleton } from "./reui/skeleton/skeleton";
+import { toast } from "./reui/sonner/sonner";
 import { DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS } from "../extension/drive-sync/model.js";
 import { MESSAGE } from "../extension/workspace-model.js";
 
@@ -23,12 +23,13 @@ interface SyncResult {
 
 type Request = <Result>(type: string, payload?: Record<string, unknown>) => Promise<Result>;
 
+const SKELETON_DELAY_MS = 200;
 const DATE_FORMAT = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" });
 
 export function DriveSyncControls({ request }: { request: Request }) {
-  const { toast } = useToastStack();
   const [status, setStatus] = useState<DriveStatus>();
   const [readError, setReadError] = useState("");
+  const [showSkeleton, setShowSkeleton] = useState(false);
   const [action, setAction] = useState("");
   const [actionError, setActionError] = useState("");
   const pending = useRef(false);
@@ -69,7 +70,7 @@ export function DriveSyncControls({ request }: { request: Request }) {
       const title = type === MESSAGE.DRIVE_DISCONNECT ? "Desconectaste Google Drive."
         : result?.conflictCount ? "Espacios sincronizados. Conservamos copias de los cambios simultáneos."
           : "Espacios sincronizados.";
-      toast({ type: "success", title });
+      toast.success(title);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "No se pudo completar la acción de Google Drive.");
     } finally {
@@ -79,7 +80,14 @@ export function DriveSyncControls({ request }: { request: Request }) {
     }
   }
 
-  if (!status && !readError) return <Skeleton lines={2} label="Consultando Google Drive" />;
+  const loading = !status && !readError;
+  useEffect(() => {
+    if (!loading) return;
+    const timeout = window.setTimeout(() => setShowSkeleton(true), SKELETON_DELAY_MS);
+    return () => window.clearTimeout(timeout);
+  }, [loading]);
+
+  if (loading) return showSkeleton ? <Skeleton lines={2} label="Consultando Google Drive" /> : null;
 
   const busy = Boolean(action || status?.busy);
   const error = status?.message || actionError;

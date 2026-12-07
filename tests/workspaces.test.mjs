@@ -107,8 +107,36 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     assert.equal(await panel.getByRole("button", { name: "Copia de seguridad" }).count(), 0);
     await openSettings(panel);
     const synchronization = panel.getByRole("button", { name: "Sincronización con Google Drive" });
+    const status = panel.getByText(/cargá una versión de Next Desk con un cliente OAuth configurado/);
+    const loadingDrive = panel.getByRole("status", { name: "Consultando Google Drive" });
     await synchronization.click();
-    await panel.getByText(/cargá una versión de Next Desk con un cliente OAuth configurado/).waitFor();
+    await status.waitFor();
+    assert.equal(await loadingDrive.count(), 0);
+    await synchronization.click();
+    await status.waitFor({ state: "detached" });
+    await panel.evaluate(() => {
+      // Hold delivery of the real worker result to exercise a slow Chrome message.
+      const sendMessage = chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage = (message, ...args) => {
+        if (message.type !== "drive-status") return sendMessage(message, ...args);
+        const ready = new Promise((resolve) => {
+          document.addEventListener("nextdesk-drive-status-release", resolve, { once: true });
+        });
+        return Promise.all([sendMessage(message, ...args), ready]).then(([result]) => result);
+      };
+      document.addEventListener("nextdesk-drive-status-restore", () => {
+        chrome.runtime.sendMessage = sendMessage;
+      }, { once: true });
+    });
+    await synchronization.click();
+    assert.equal(await loadingDrive.count(), 0);
+    await loadingDrive.waitFor();
+    await panel.evaluate(() => {
+      document.dispatchEvent(new Event("nextdesk-drive-status-release"));
+      document.dispatchEvent(new Event("nextdesk-drive-status-restore"));
+    });
+    await status.waitFor();
+    await loadingDrive.waitFor({ state: "detached" });
     await closeSettings(panel);
 
     const source = await panel.evaluate(async (origin) => {
@@ -239,6 +267,16 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
       name: "invalid.json", mimeType: "application/json", buffer: Buffer.from('{"version":1,"workspaces":[{}]}'),
     });
     await panel.getByText(/El archivo no tiene el formato de copia/).first().waitFor();
+    assert.equal(await panel.locator(".workspace-list > li").count(), 1);
+
+    await panel.locator("input[type=file]").evaluate((input, contents) => {
+      const dataTransfer = new DataTransfer();
+      for (const name of ["primera.json", "segunda.json"]) {
+        dataTransfer.items.add(new File([contents], name, { type: "application/json" }));
+      }
+      input.parentElement.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    }, await readFile(backupFile, "utf8"));
+    await panel.getByRole("alert").getByText("Elegí una sola copia de seguridad.").waitFor();
     assert.equal(await panel.locator(".workspace-list > li").count(), 1);
 
     await panel.locator("input[type=file]").setInputFiles({
@@ -515,6 +553,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
           make("Planificación", "https://docs.example.test/plan"),
           make("Ingeniería", "https://git.example.test/code"),
           make("Archivada", "https://archive.example.test/history"),
+          make("Archivada de equipo", "https://archive.example.test/team"),
         ],
       }) });
       if (response.error) throw new Error(response.error);
@@ -528,12 +567,25 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     assert.equal(await field.count(), 0);
     await openPlanning().press("Meta+Enter");
     await field.waitFor();
+    const inputBounds = await field.boundingBox();
+    const saveBounds = await panel.getByRole("button", { name: "Guardar nombre" }).boundingBox();
+    const cancelBounds = await panel.getByRole("button", { name: "Cancelar edición" }).boundingBox();
+    assert.equal(inputBounds.height, 32);
+    assert.equal(saveBounds.height, inputBounds.height);
+    assert.equal(cancelBounds.y, saveBounds.y);
+    assert.equal(saveBounds.y, inputBounds.y);
     await field.press("Escape");
     await field.waitFor({ state: "hidden" });
 
     await panel.keyboard.press("/");
     const search = panel.getByRole("searchbox", { name: "Buscar espacios" });
     assert.equal(await search.evaluate((input) => input === document.activeElement), true);
+    const sizes = await search.evaluate((input) => ({
+      field: getComputedStyle(input).fontSize,
+      label: getComputedStyle(input.labels[0]).fontSize,
+      heading: getComputedStyle(document.getElementById("workspaces-heading")).fontSize,
+    }));
+    assert.deepEqual(sizes, { field: "14px", label: "14px", heading: "18px" });
     await search.fill("planificacion");
     assert.equal(await panel.locator("mark").textContent(), "Planificación");
     for (const width of [320, 380, 768]) {
@@ -545,7 +597,9 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
       assert.equal(create.y, options.y);
       assert.ok(Math.abs(create.x + create.width - options.x) <= 1);
       assert.ok(create.width < width / 2);
-      assert.ok(create.height >= 44 && settings.height >= 44);
+      assert.equal(create.height, 32);
+      assert.equal(options.width, 32);
+      assert.equal(settings.height, 32);
       assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth), width);
     }
     await panel.setViewportSize({ width: 320, height: 800 });
@@ -553,7 +607,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     const sectionIcon = panel.getByRole("button", { name: "Nueva sección", exact: true });
     for (const [button, label] of [[settingsIcon, "Ajustes"], [sectionIcon, "Nueva sección"]]) {
       assert.equal((await button.innerText()).trim(), "");
-      assert.ok((await button.boundingBox()).width >= 44);
+      assert.equal((await button.boundingBox()).width, 32);
       await button.hover();
       const tooltip = panel.getByRole("tooltip").filter({ hasText: label });
       await tooltip.waitFor();
@@ -562,11 +616,17 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     }
     await panel.getByRole("heading", { name: "Tus espacios" }).hover();
     const creationOptions = panel.getByRole("button", { name: "Opciones de Nuevo espacio", exact: true });
+    const buttonTypography = await creationOptions.evaluate(async (button) => {
+      await document.fonts.ready;
+      return { family: getComputedStyle(button).fontFamily.split(",")[0], size: getComputedStyle(button).fontSize,
+        loaded: document.fonts.check('500 14px Inter') };
+    });
+    assert.deepEqual(buttonTypography, { family: "Inter", size: "14px", loaded: true });
     const splitRadius = await creationOptions.evaluate((trigger) => {
       const group = trigger.parentElement;
       const style = getComputedStyle(group);
       const probe = document.createElement("span");
-      probe.style.borderRadius = "var(--radius-control)";
+      probe.style.borderRadius = "var(--reui-radius)";
       group.append(probe);
       const tokenRadius = getComputedStyle(probe).borderTopRightRadius;
       probe.remove();
@@ -592,11 +652,16 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await panel.getByRole("button", { name: /Abrir Ingeniería, Abierto/ }).waitFor();
 
     await search.fill("");
-    await panel.getByRole("button", { name: "Abiertos", exact: true }).click();
+    const filter = panel.getByRole("button", { name: /Filtrar por estado/ });
+    await filter.click();
+    await panel.getByRole("menuitemcheckbox", { name: "Abiertos", exact: true }).click();
     assert.equal(await openPlanning().count(), 0);
-    await panel.getByRole("button", { name: "Guardados", exact: true }).click();
+    await filter.click();
+    assert.equal(await panel.getByRole("menuitemcheckbox", { name: "Abiertos" }).getAttribute("aria-checked"), "true");
+    await panel.getByRole("menuitemcheckbox", { name: "Guardados", exact: true }).click();
     assert.equal(await panel.getByRole("button", { name: /Abrir Ingeniería/ }).count(), 0);
-    await panel.getByRole("button", { name: "Todos", exact: true }).click();
+    await filter.click();
+    await panel.getByRole("menuitemcheckbox", { name: "Todos", exact: true }).click();
 
     await startNewSpace(panel);
     await field.waitFor();
@@ -676,10 +741,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     const productName = product.getByRole("button", { name: "Producto", exact: true });
     await until(() => productName.evaluate((button) => document.activeElement === button),
       "El encabezado renombrado debe recuperar el foco");
-    const nameBox = await productName.boundingBox();
-    const gripBox = await product.locator(".section-grip svg").boundingBox();
-    assert.ok(Math.abs(nameBox.y + nameBox.height / 2 - gripBox.y - gripBox.height / 2) <= 1,
-      "El agarre debe quedar centrado con el nombre");
+    assert.equal(await productName.locator("svg").count(), 1);
     await panel.getByRole("button", { name: "Acciones para Ingeniería" }).click();
     await panel.getByRole("menuitem", { name: "Mover a Producto" }).click();
     await product.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
@@ -705,19 +767,26 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
 
     await panel.evaluate(async () => {
       const { workspaces, workspaceCatalog } = await chrome.storage.local.get(["workspaces", "workspaceCatalog"]);
-      const archived = workspaces.find((workspace) => workspace.name === "Archivada");
-      workspaceCatalog.activity[archived.id] = { updatedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 };
+      for (const workspace of workspaces.filter((entry) => entry.name.startsWith("Archivada"))) {
+        workspaceCatalog.activity[workspace.id] = { updatedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 };
+      }
       await chrome.storage.local.set({ workspaceCatalog });
     });
     const inactive = panel.getByRole("region", { name: "Sin actividad", exact: true });
-    await inactive.getByRole("button", { name: /Sin cambios en 30 días/ }).click();
-    await inactive.getByRole("button", { name: /Abrir Archivada/ }).waitFor();
+    await inactive.getByRole("button", { name: /Sin cambios en 30 días/ }).waitFor();
+    await search.fill("Archivada");
+    await inactive.getByRole("button", { name: /Abrir Archivada,/ }).waitFor();
+    await search.fill("Archivada de equipo");
+    await inactive.getByRole("button", { name: /Abrir Archivada de equipo,/ }).waitFor();
+    assert.equal(await inactive.getByRole("button", { name: /Sin cambios en 30 días/ }).getAttribute("aria-expanded"), "true");
+    await search.fill("");
 
     const archive = panel.getByRole("region", { name: "Archivo", exact: true });
     await product.getByRole("button", { name: /Abrir Ingeniería/ }).getByText("1 pestaña", { exact: true })
       .dragTo(archive.getByRole("heading", { name: "Archivo", exact: true }));
     await archive.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
-    await archive.locator(".section-grip").dragTo(product.getByRole("heading", { name: "Producto", exact: true }),
+    await archive.getByRole("button", { name: "Archivo", exact: true }).dragTo(
+      product.getByRole("heading", { name: "Producto", exact: true }),
       { targetPosition: { x: 10, y: 3 } });
     await panel.waitForFunction(async () => {
       const { workspaceCatalog } = await chrome.storage.local.get("workspaceCatalog");

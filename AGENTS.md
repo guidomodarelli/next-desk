@@ -1,7 +1,8 @@
 # Next Desk
 
-- Buscá exhaustivamente en el catálogo y el registro oficial de Arc UI, tanto Free como Pro, antes de diseñar un componente nuevo. Priorizá reutilizar o componer componentes existentes. Si el componente adecuado es Pro, avisale al usuario antes de incorporarlo y no construyas un sustituto. El usuario cuenta con una licencia Pro de por vida.
-- Usá Arc UI para los componentes de interfaz. Los tooltips usan ReUI por preferencia del usuario. Conservá la licencia MIT del código Free. Creá un componente propio solo cuando el catálogo de Arc UI no cubra el caso.
+- Usá ReUI por defecto para componentes y bloques. Antes de crear un componente, buscá en el catálogo y el registro oficial de ReUI y en los componentes de shadcn/ui que usan sus ejemplos. Reutilizá o componé sus variantes existentes.
+- Priorizá el catálogo gratuito de ReUI y conservá sus avisos MIT. Si el componente adecuado es Pro, avisale al usuario antes de incorporarlo y no construyas un sustituto. Creá una solución propia solo cuando el catálogo no cubra el caso.
+- Cuando un componente de Arc UI sea adecuado por su comportamiento, integralo con la densidad y los estilos del preset Nova de ReUI. Adaptá alturas de controles, separación entre elementos, márgenes, padding y radios. Usá Inter y la escala tipográfica de ReUI para tamaños, pesos e interlineado. Conservá los colores de Next Desk y verificá el foco y las áreas de interacción en el panel angosto.
 - Diseñá interfaces limpias, sutiles, modernas y minimalistas. Usá filas, listas, tipografía, espaciado y divisores simples para organizar el contenido.
 - No uses tarjetas ni contenedores visuales equivalentes. Evitá los círculos alrededor de iconos y los contenedores, bordes o fondos decorativos que se puedan eliminar. Para acciones como el menú de tres puntos, usá el icono sin contorno permanente y conservá el área de interacción, el foco visible y el nombre accesible.
 - Diseñá primero para el ancho de un panel móvil. Verificá la jerarquía, los saltos de línea y las áreas táctiles en el panel angosto antes de adaptar la interfaz a pantallas amplias.
