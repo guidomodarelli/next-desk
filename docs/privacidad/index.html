@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Qué datos guarda Next Desk, qué datos sincroniza con Drive y cómo borrarlos.">
+  <title>Política de privacidad · Next Desk</title>
+  <link rel="icon" href="../assets/next-desk-logo.png" type="image/png">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="legal">
+  <nav class="site-nav" aria-label="Páginas de Next Desk">
+    <ul class="links">
+      <li><a href="../">Next Desk</a></li>
+      <li><a href="../terminos/">Términos del servicio</a></li>
+    </ul>
+  </nav>
+  <main>
+    <h1>Política de privacidad</h1>
+    <p class="updated">Última actualización <time datetime="2026-12-07">7 de diciembre de 2026</time></p>
+
+    <section aria-labelledby="datos-locales">
+      <h2 id="datos-locales">Datos guardados en Chrome</h2>
+      <p>Next Desk es una extensión mantenida por Guido Modarelli. Para reabrir tus espacios, guarda sus nombres, las URLs de las pestañas, su orden, la pestaña activa, las pestañas fijadas y la configuración de sus grupos. Usa el almacenamiento de la extensión en tu perfil de Chrome.</p>
+      <p>La extensión registra los espacios que creás o vinculás. No copia el contenido de las páginas, los formularios, las contraseñas, las cookies ni el historial general del navegador. Las URLs pueden incluir parámetros o fragmentos sensibles. Elegí qué ventanas incorporás a tus espacios.</p>
+    </section>
+
+    <section aria-labelledby="google-drive">
+      <h2 id="google-drive">Acceso a Google Drive</h2>
+      <p>La sincronización es opcional. Al conectar tu cuenta, Next Desk solicita el alcance <code>https://www.googleapis.com/auth/drive.appdata</code>. Ese permiso permite leer y escribir los documentos privados de Next Desk en la carpeta de datos de la aplicación. La extensión consulta el identificador de tu cuenta para asociar las copias al perfil correcto y muestra el correo de la cuenta conectada cuando Google lo facilita. Chrome administra el token de acceso.</p>
+      <p>Next Desk usa esos datos para sincronizar los espacios entre instalaciones conectadas a la misma cuenta. Las copias contienen los datos de los espacios descritos arriba y la información de versión de cada instalación, necesaria para combinar cambios. La extensión no lee otros archivos de Drive. Los datos de Google se usan únicamente para prestar esta función, de acuerdo con la <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de datos de usuario de los servicios de API de Google</a> y sus requisitos de uso limitado.</p>
+    </section>
+
+    <section aria-labelledby="destinatarios">
+      <h2 id="destinatarios">Dónde se procesan los datos</h2>
+      <p>La extensión funciona en tu navegador. Si activás Drive, las copias viajan directamente entre Chrome y Google mediante HTTPS. Next Desk no tiene un servidor propio que reciba tus espacios y no vende los datos ni los usa para publicidad o analítica. GitHub aloja este sitio y el repositorio, con sus propias <a href="https://docs.github.com/es/site-policy/privacy-policies/github-general-privacy-statement">prácticas de privacidad</a>. Este sitio no incorpora código de seguimiento de Next Desk.</p>
+    </section>
+
+    <section aria-labelledby="borrado">
+      <h2 id="borrado">Exportar, desconectar o borrar</h2>
+      <ul>
+        <li><strong>Exportar.</strong> La opción <em>Copia de seguridad</em> descarga un JSON con los espacios. Administrá ese archivo como una copia de tus URLs.</li>
+        <li><strong>Desconectar.</strong> Elegí <em>Desconectar</em> en cada instalación para detener la sincronización. Podés revocar el acceso en <a href="https://myaccount.google.com/connections">las conexiones de tu cuenta de Google</a>. La desconexión conserva tus espacios locales y las copias de Drive.</li>
+        <li><strong>Borrar la copia de Drive.</strong> Primero desconectá las instalaciones, porque una instalación conectada puede volver a subir sus espacios. Después buscá Next Desk en <a href="https://drive.google.com/drive/settings">Configuración de Drive → Administrar aplicaciones</a> y elegí <em>Eliminar datos ocultos de la aplicación</em> si Google muestra esa opción.</li>
+        <li><strong>Borrar datos locales.</strong> Eliminá tus espacios desde el panel. Para retirar todos los datos que esa instalación conserva en Chrome, desinstalá la extensión. Las copias que exportaste y las de otros perfiles se administran por separado.</li>
+      </ul>
+      <p>Las copias de Drive se mantienen mientras estén asociadas a tu cuenta o hasta que las borres. Las ediciones simultáneas pueden generar una copia de conflicto para conservar ambos cambios.</p>
+    </section>
+
+    <section aria-labelledby="consultas">
+      <h2 id="consultas">Consultas de privacidad</h2>
+      <p>Podés plantear consultas generales en <a href="https://github.com/guidomodarelli/next-desk/issues">el repositorio de Next Desk</a>. Los reportes de GitHub son públicos. Evitá incluir URLs privadas, correos, capturas con datos personales o credenciales.</p>
+    </section>
+  </main>
+</body>
+</html>
