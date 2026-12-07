@@ -1,0 +1,41 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  min-block-size: var(--reui-control);
+  border: 1px solid transparent;
+  border-radius: var(--reui-radius);
+  padding-inline: .625rem;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+.button[data-size="sm"] { min-block-size: var(--reui-control-sm); gap: .25rem; font-size: .8rem; }
+.button[data-size="icon"], .button[data-size="icon-sm"] { inline-size: var(--reui-control); padding: 0; }
+.button[data-size="icon-sm"] { inline-size: var(--reui-control-sm); min-block-size: var(--reui-control-sm); }
+.button[data-size="lg"] { min-block-size: var(--reui-control-lg); }
+.button[data-fluid] { white-space: normal; }
+.button[data-variant="primary"] { background: var(--accent); color: var(--accent-foreground); }
+.button[data-variant="secondary"] { background: var(--surface); border-color: var(--border); }
+.button[data-variant="ghost"] { color: var(--text-secondary); }
+.button[data-variant="danger"] { background: color-mix(in oklab, var(--danger) 12%, transparent); color: var(--danger); }
+.button:is(:disabled, [aria-disabled="true"]) { opacity: .53; cursor: default; }
+.button svg { flex: none; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) {
+  .button:where(:not(:disabled)):is([data-variant="secondary"], [data-variant="ghost"]):hover { background: var(--surface-muted); color: var(--foreground); }
+  .button[data-variant="primary"]:not(:disabled):hover { background: color-mix(in oklab, var(--accent) 85%, var(--foreground)); }
+  .button[data-variant="danger"]:not(:disabled):hover { background: color-mix(in oklab, var(--danger) 20%, transparent); }
+}
+.spinner { animation: spin .75s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+  .spinner { animation: none; }
+}

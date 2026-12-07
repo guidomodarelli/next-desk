@@ -1,6 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { ReactNode } from "react";
-import { GripVertical } from "lucide-react";
 import { draggable, dropTargetForElements, monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
 
 type DropEdge = "before" | "after";
@@ -78,19 +77,21 @@ export function DraggableWorkspace({ id, sectionId, enabled, acceptsDrops, child
   </li>;
 }
 
-export function DraggableSection({ id, name, enabled, custom, acceptsWorkspaces, manual, renderHeading, children }: {
+export function DraggableSection({ id, name, enabled, custom, acceptsWorkspaces, manual, children }: {
   id: string; name: string; enabled: boolean; custom: boolean; acceptsWorkspaces: boolean; manual: boolean;
-  renderHeading: (grip: ReactNode) => ReactNode; children: ReactNode;
+  children: ReactNode;
 }) {
   const element = useRef<HTMLElement>(null);
-  const handle = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     if (!enabled || !element.current || !acceptsWorkspaces && !custom) return;
     const section = element.current;
-    const cleanDrag = custom && handle.current ? draggable({
+    const cleanDrag = custom ? draggable({
       element: section,
-      dragHandle: handle.current,
+      canDrag: ({ input }) => {
+        const origin = document.elementFromPoint(input.clientX, input.clientY);
+        return Boolean(origin && !origin.closest(".workspace-row, button[aria-haspopup], .inline-name-editor"));
+      },
       getInitialData: () => ({ kind: "section", id }),
       onDragStart: () => { section.dataset.dragging = "true"; },
       onDrop: () => { delete section.dataset.dragging; },
@@ -118,9 +119,6 @@ export function DraggableSection({ id, name, enabled, custom, acceptsWorkspaces,
 
   return <section ref={element} id={`section-${id}`} className={enabled && custom ? "workspace-group section-draggable" : "workspace-group"}
     aria-label={name}>
-    {renderHeading(enabled && custom ? <span ref={handle} className="workspace-grip section-grip" title="Arrastrar sección" aria-hidden="true">
-      <GripVertical size={15} />
-    </span> : null)}
     {children}
   </section>;
 }

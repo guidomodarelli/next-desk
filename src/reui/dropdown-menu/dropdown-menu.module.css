@@ -1,0 +1,36 @@
+.iconTrigger {
+  flex: none;
+}
+button.iconTrigger[data-slot="button"]:is(:hover, :active, [aria-expanded="true"]) { background: transparent; color: var(--foreground); }
+.icon { display: inline-flex; flex: none; }
+.menu {
+  z-index: 60;
+  min-inline-size: min(10rem, var(--radix-dropdown-menu-content-available-width));
+  max-inline-size: var(--radix-dropdown-menu-content-available-width);
+  max-block-size: var(--radix-dropdown-menu-content-available-height);
+  overflow: auto;
+  padding: .25rem;
+  border-radius: var(--reui-radius-md);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-floating);
+  font-size: var(--text-sm);
+}
+.item {
+  display: flex;
+  align-items: center;
+  min-block-size: 2rem;
+  gap: var(--space-2);
+  padding: .375rem var(--space-2);
+  border-radius: var(--reui-radius-sm);
+  outline: none;
+  cursor: default;
+}
+.item[data-highlighted] { background: var(--surface-muted); }
+.item[data-tone="danger"] { color: var(--danger); }
+.item[data-tone="danger"][data-highlighted] { background: color-mix(in oklab, var(--danger) 12%, transparent); }
+.item[data-disabled] { opacity: .5; }
+.separator { block-size: 1px; margin-block: .25rem; background: var(--border-subtle); }
+@media (pointer: coarse) { .item { min-block-size: 2.75rem; } }
+
+.checkedIcon { display: flex; inline-size: .875rem; }

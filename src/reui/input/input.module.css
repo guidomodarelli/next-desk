@@ -1,0 +1,15 @@
+.field { display: grid; gap: var(--space-1); min-inline-size: 0; }
+.input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: var(--reui-control);
+  border: 1px solid var(--border);
+  border-radius: var(--reui-radius);
+  padding: 0 .625rem;
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.input[aria-invalid="true"] { border-color: var(--danger); }
+.error { margin: 0; color: var(--danger); font-size: var(--text-xs); }
