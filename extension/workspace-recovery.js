@@ -1,19 +1,25 @@
 import { NEW_TAB, captureSnapshot } from "./workspace-model.js";
+import { isWorkspaceTab, workspaceIdFromTab } from "./workspace-tab.js";
 
 /**
- * Finds normal, unbound windows with the same ordered URLs and pinned tabs.
- * A new-tab page is incidental and an empty space is never a recovery match.
+ * Prefers the workspace's own tab when Chrome restored it, including empty
+ * spaces. Older windows can still be matched by their URLs and pinned tabs.
  */
 export async function findRestoredWindows(workspace, bindings, ignoredWindowId) {
+  const assigned = new Set(Object.values(bindings));
+  const windows = await chrome.windows.getAll({ populate: true, windowTypes: ["normal"] });
+  const candidates = windows.filter((window) =>
+    !window.incognito && !assigned.has(window.id) && window.id !== ignoredWindowId);
+  const named = candidates.filter((window) => window.tabs?.some((tab) => tab.pinned && tab.index === 0 && isWorkspaceTab(tab, workspace.id)));
+  if (named.length) return named;
+
   const expected = fingerprint(workspace.snapshot.tabs);
   if (expected.length === 0) return [];
 
-  const assigned = new Set(Object.values(bindings));
-  const windows = await chrome.windows.getAll({ populate: true, windowTypes: ["normal"] });
-  return windows.filter((window) => {
-    if (window.incognito || assigned.has(window.id) || window.id === ignoredWindowId) return false;
-
-    const live = fingerprint(captureSnapshot(window.tabs ?? [], []).tabs);
+  return candidates.filter((window) => {
+    const tabs = window.tabs ?? [];
+    if (tabs.some(workspaceIdFromTab)) return false;
+    const live = fingerprint(captureSnapshot(tabs, []).tabs);
     return live.length === expected.length &&
       live.every((tab, index) => tab.url === expected[index].url && tab.pinned === expected[index].pinned);
   });

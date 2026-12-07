@@ -257,15 +257,17 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
     panel = await launch();
     const original = await until(() => context.pages().find((page) => page.url() === url), "Chrome did not restore the workspace");
     await original.getByLabel("Borrador").fill("Sigue abierta");
+    const liveUrl = `${url}?restaurada=1`;
+    await original.evaluate((nextUrl) => history.replaceState(null, "", nextUrl), liveUrl);
     await panel.getByRole("button", { name: /Abrir Trabajo, Guardado, 1 pestaña/ }).click();
     const dialog = panel.getByRole("dialog", { name: "Encontramos una ventana" });
     await dialog.waitFor();
-    assert.equal(context.pages().filter((page) => page.url() === url).length, 1);
+    assert.equal(context.pages().filter((page) => page.url() === liveUrl).length, 1);
 
     await dialog.getByRole("button", { name: "Vincular ventana" }).click();
     await panel.getByRole("button", { name: /Abrir Trabajo, (Abierto|Esta ventana), 1 pestaña/ }).waitFor();
     assert.equal(await original.getByLabel("Borrador").inputValue(), "Sigue abierta");
-    assert.equal(context.pages().filter((page) => page.url() === url).length, 1);
+    assert.equal(context.pages().filter((page) => page.url() === liveUrl).length, 1);
 
     // A context-menu move can start in a window with the same snapshot as
     // the destination. The source stays excluded during confirmation.
@@ -309,6 +311,104 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
     await context?.close();
     website.closeAllConnections();
     await new Promise((done) => website.close(done));
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("keeps a named workspace tab pinned, updates it on rename, and keeps the user's tabs", { timeout: 45_000 }, async () => {
+  const profile = await mkdtemp(resolve(tmpdir(), "next-desk-pinned-tab-"));
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium",
+      headless: true,
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    await panel.goto(new URL("panel.html", worker.url()).href);
+
+    await panel.getByRole("button", { name: "Nuevo espacio" }).click();
+    await panel.getByLabel("Nombre").fill("Trabajo");
+    await panel.getByRole("button", { name: "Crear espacio" }).click();
+    await panel.getByRole("button", { name: /Abrir Trabajo, Abierto, 0 pestañas/ }).waitFor();
+
+    const workspacePage = await until(
+      () => context.pages().find((page) => new URL(page.url()).pathname === "/workspace-tab.html"),
+      "The workspace tab did not open",
+    );
+    await workspacePage.getByRole("heading", { name: "Trabajo" }).waitFor();
+    assert.equal(await workspacePage.title(), "Trabajo");
+
+    const labelUrl = workspacePage.url();
+    const getWorkspaceTabs = () => panel.evaluate(async (url) =>
+      (await chrome.tabs.query({})).filter((tab) => (tab.pendingUrl || tab.url) === url), labelUrl);
+    const [anchor] = await getWorkspaceTabs();
+    assert.equal(anchor.pinned, true);
+    assert.equal(anchor.index, 0);
+
+    const otherTab = await panel.evaluate(async (windowId) => {
+      return chrome.tabs.create({ windowId, url: "https://example.test/work", active: false });
+    }, anchor.windowId);
+    await panel.evaluate((id) => chrome.tabs.update(id, { pinned: false }), anchor.id);
+    await until(async () => (await getWorkspaceTabs()).some((tab) => tab.id === anchor.id && tab.pinned && tab.index === 0),
+      "The workspace tab was not pinned again");
+
+    await panel.getByRole("button", { name: "Acciones para Trabajo" }).click();
+    await panel.getByRole("menuitem", { name: "Renombrar" }).click();
+    await panel.getByLabel("Nombre").fill("Trabajo & planificación");
+    await panel.getByRole("button", { name: "Guardar nombre" }).click();
+    await workspacePage.getByRole("heading", { name: "Trabajo & planificación" }).waitFor();
+    assert.equal(await workspacePage.title(), "Trabajo & planificación");
+
+    await panel.evaluate((id) => chrome.tabs.duplicate(id), anchor.id);
+    await until(async () => {
+      const tabs = await getWorkspaceTabs();
+      return tabs.length === 1 && tabs[0].pinned && tabs[0].index === 0;
+    }, "The duplicate workspace tab was not consolidated");
+    const [toNavigate] = await getWorkspaceTabs();
+    const replacementUrl = "https://example.test/from-workspace-tab";
+    await panel.evaluate(({ tabId, url }) => chrome.tabs.update(tabId, { url }),
+      { tabId: toNavigate.id, url: replacementUrl });
+    const afterNavigation = await until(async () => {
+      const tabs = await getWorkspaceTabs();
+      return tabs.length === 1 && tabs[0].id !== toNavigate.id && tabs[0].pinned && tabs[0].index === 0 && tabs[0];
+    }, "Navigating away did not replace the workspace tab");
+    const navigated = await panel.evaluate((id) => chrome.tabs.get(id), toNavigate.id);
+    assert.equal(navigated.pendingUrl || navigated.url, replacementUrl);
+    assert.equal(navigated.windowId, anchor.windowId);
+
+    await panel.evaluate((id) => chrome.tabs.move(id, { index: 1 }), afterNavigation.id);
+    await until(async () => (await getWorkspaceTabs()).some((tab) => tab.id === afterNavigation.id && tab.index === 0),
+      "The moved workspace tab was not returned to the first position");
+
+    await panel.evaluate((id) => chrome.tabs.remove(id), afterNavigation.id);
+    const replacement = await until(async () => {
+      const tabs = await getWorkspaceTabs();
+      return tabs.length === 1 && tabs[0].id !== afterNavigation.id && tabs[0].pinned && tabs[0].index === 0 && tabs[0];
+    }, "The closed workspace tab was not replaced");
+
+    const foreignWindow = await panel.evaluate(async (id) => {
+      const window = await chrome.windows.create({ url: "https://example.test/separate", focused: false });
+      await chrome.tabs.move(id, { windowId: window.id, index: 0 });
+      return window.id;
+    }, replacement.id);
+    await until(async () => {
+      const tabs = await getWorkspaceTabs();
+      return tabs.length === 1 && tabs[0].windowId === anchor.windowId && tabs[0].pinned && tabs[0].index === 0;
+    }, "Moving the workspace tab into a foreign window left an orphan or lost the original tab");
+    assert.equal(await panel.evaluate(async (windowId) =>
+      (await chrome.tabs.query({ windowId })).some((tab) => (tab.pendingUrl || tab.url) === "https://example.test/separate"),
+    foreignWindow), true);
+
+    await panel.getByRole("button", { name: "Acciones para Trabajo & planificación" }).click();
+    await panel.getByRole("menuitem", { name: "Eliminar espacio" }).click();
+    await panel.getByRole("dialog").getByRole("button", { name: "Eliminar espacio" }).click();
+    await panel.getByText("Espacio eliminado.", { exact: true }).waitFor();
+    assert.deepEqual(await getWorkspaceTabs(), []);
+    assert.equal(await panel.evaluate(async (id) => (await chrome.tabs.get(id)).windowId, otherTab.id), anchor.windowId);
+  } finally {
+    await context?.close();
     await rm(profile, { recursive: true, force: true });
   }
 });
