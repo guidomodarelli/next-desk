@@ -315,7 +315,7 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
   }
 });
 
-test("keeps a named workspace tab pinned, updates it on rename, and keeps the user's tabs", { timeout: 45_000 }, async () => {
+test("keeps a named workspace tab first among unpinned tabs, updates it on rename, and keeps the user's tabs", { timeout: 45_000 }, async () => {
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-pinned-tab-"));
   let context;
   try {
@@ -344,15 +344,15 @@ test("keeps a named workspace tab pinned, updates it on rename, and keeps the us
     const getWorkspaceTabs = () => panel.evaluate(async (url) =>
       (await chrome.tabs.query({})).filter((tab) => (tab.pendingUrl || tab.url) === url), labelUrl);
     const [anchor] = await getWorkspaceTabs();
-    assert.equal(anchor.pinned, true);
+    assert.equal(anchor.pinned, false);
     assert.equal(anchor.index, 0);
 
     const otherTab = await panel.evaluate(async (windowId) => {
-      return chrome.tabs.create({ windowId, url: "https://example.test/work", active: false });
+      return chrome.tabs.create({ windowId, url: "https://example.test/work", pinned: true, active: false });
     }, anchor.windowId);
-    await panel.evaluate((id) => chrome.tabs.update(id, { pinned: false }), anchor.id);
-    await until(async () => (await getWorkspaceTabs()).some((tab) => tab.id === anchor.id && tab.pinned && tab.index === 0),
-      "The workspace tab was not pinned again");
+    await panel.evaluate((id) => chrome.tabs.update(id, { pinned: true }), anchor.id);
+    await until(async () => (await getWorkspaceTabs()).some((tab) => tab.id === anchor.id && !tab.pinned && tab.index === 1),
+      "The workspace tab was not unpinned and returned after the pinned site");
 
     await panel.getByRole("button", { name: "Acciones para Trabajo" }).click();
     await panel.getByRole("menuitem", { name: "Renombrar" }).click();
@@ -364,7 +364,7 @@ test("keeps a named workspace tab pinned, updates it on rename, and keeps the us
     await panel.evaluate((id) => chrome.tabs.duplicate(id), anchor.id);
     await until(async () => {
       const tabs = await getWorkspaceTabs();
-      return tabs.length === 1 && tabs[0].pinned && tabs[0].index === 0;
+      return tabs.length === 1 && !tabs[0].pinned && tabs[0].index === 1;
     }, "The duplicate workspace tab was not consolidated");
     const [toNavigate] = await getWorkspaceTabs();
     const replacementUrl = "https://example.test/from-workspace-tab";
@@ -372,20 +372,20 @@ test("keeps a named workspace tab pinned, updates it on rename, and keeps the us
       { tabId: toNavigate.id, url: replacementUrl });
     const afterNavigation = await until(async () => {
       const tabs = await getWorkspaceTabs();
-      return tabs.length === 1 && tabs[0].id !== toNavigate.id && tabs[0].pinned && tabs[0].index === 0 && tabs[0];
+      return tabs.length === 1 && tabs[0].id !== toNavigate.id && !tabs[0].pinned && tabs[0].index === 1 && tabs[0];
     }, "Navigating away did not replace the workspace tab");
     const navigated = await panel.evaluate((id) => chrome.tabs.get(id), toNavigate.id);
     assert.equal(navigated.pendingUrl || navigated.url, replacementUrl);
     assert.equal(navigated.windowId, anchor.windowId);
 
-    await panel.evaluate((id) => chrome.tabs.move(id, { index: 1 }), afterNavigation.id);
-    await until(async () => (await getWorkspaceTabs()).some((tab) => tab.id === afterNavigation.id && tab.index === 0),
+    await panel.evaluate((id) => chrome.tabs.move(id, { index: 2 }), afterNavigation.id);
+    await until(async () => (await getWorkspaceTabs()).some((tab) => tab.id === afterNavigation.id && tab.index === 1),
       "The moved workspace tab was not returned to the first position");
 
     await panel.evaluate((id) => chrome.tabs.remove(id), afterNavigation.id);
     const replacement = await until(async () => {
       const tabs = await getWorkspaceTabs();
-      return tabs.length === 1 && tabs[0].id !== afterNavigation.id && tabs[0].pinned && tabs[0].index === 0 && tabs[0];
+      return tabs.length === 1 && tabs[0].id !== afterNavigation.id && !tabs[0].pinned && tabs[0].index === 1 && tabs[0];
     }, "The closed workspace tab was not replaced");
 
     const foreignWindow = await panel.evaluate(async (id) => {
@@ -395,7 +395,7 @@ test("keeps a named workspace tab pinned, updates it on rename, and keeps the us
     }, replacement.id);
     await until(async () => {
       const tabs = await getWorkspaceTabs();
-      return tabs.length === 1 && tabs[0].windowId === anchor.windowId && tabs[0].pinned && tabs[0].index === 0;
+      return tabs.length === 1 && tabs[0].windowId === anchor.windowId && !tabs[0].pinned && tabs[0].index === 1;
     }, "Moving the workspace tab into a foreign window left an orphan or lost the original tab");
     assert.equal(await panel.evaluate(async (windowId) =>
       (await chrome.tabs.query({ windowId })).some((tab) => (tab.pendingUrl || tab.url) === "https://example.test/separate"),
@@ -406,7 +406,9 @@ test("keeps a named workspace tab pinned, updates it on rename, and keeps the us
     await panel.getByRole("dialog").getByRole("button", { name: "Eliminar espacio" }).click();
     await panel.getByText("Espacio eliminado.", { exact: true }).waitFor();
     assert.deepEqual(await getWorkspaceTabs(), []);
-    assert.equal(await panel.evaluate(async (id) => (await chrome.tabs.get(id)).windowId, otherTab.id), anchor.windowId);
+    const preserved = await panel.evaluate((id) => chrome.tabs.get(id), otherTab.id);
+    assert.equal(preserved.windowId, anchor.windowId);
+    assert.equal(preserved.pinned, true);
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });

@@ -1,7 +1,6 @@
 import { NEW_TAB } from "./workspace-model.js";
 
 const WORKSPACE_TAB_PAGE = "workspace-tab.html";
-const FIRST_TAB_INDEX = 0;
 
 export function workspaceTabUrl(workspaceId) {
   return chrome.runtime.getURL(`${WORKSPACE_TAB_PAGE}#${encodeURIComponent(workspaceId)}`);
@@ -40,16 +39,26 @@ async function removeWorkspaceTabs(tabs, windowId) {
   }
 }
 
-/** Keeps exactly one extension tab first and pinned, without replacing any site. */
+export function firstUnpinnedTabIndex(tabs) {
+  return tabs.filter((tab) => tab.pinned).length;
+}
+
+/** Keeps the label visible as the first unpinned tab, outside any tab group. */
 export async function ensureWorkspaceTab(windowId, workspaceId, tabs) {
   const anchors = tabs.filter((tab) => isWorkspaceTab(tab, workspaceId));
-  const anchor = anchors.find((tab) => tab.active) ?? anchors[0] ?? await chrome.tabs.create({
-    windowId, url: workspaceTabUrl(workspaceId), index: FIRST_TAB_INDEX, pinned: true, active: false,
+  const existing = anchors.find((tab) => tab.active) ?? anchors[0];
+  const index = firstUnpinnedTabIndex(tabs.filter((tab) => tab.id !== existing?.id));
+  const anchor = existing ?? await chrome.tabs.create({
+    windowId, url: workspaceTabUrl(workspaceId), index, active: false,
   });
 
-  const pinned = anchor.pinned ? anchor : await chrome.tabs.update(anchor.id, { pinned: true });
-  if (pinned && pinned.index !== FIRST_TAB_INDEX) {
-    await chrome.tabs.move(pinned.id, { index: FIRST_TAB_INDEX });
+  let label = anchor.pinned ? await chrome.tabs.update(anchor.id, { pinned: false }) : anchor;
+  if (label && label.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
+    await chrome.tabs.ungroup(label.id);
+    label = await chrome.tabs.get(label.id);
+  }
+  if (label && label.index !== index) {
+    await chrome.tabs.move(label.id, { index });
   }
 
   const others = tabs.filter((tab) => tab.id !== anchor.id && workspaceIdFromTab(tab));

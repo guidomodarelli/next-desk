@@ -16,7 +16,7 @@ La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **R
 ## Usar
 
 - Elegí **Nuevo espacio**. Podés abrir una ventana nueva o marcar **Usar las pestañas de esta ventana** para incorporar lo que ya tenés abierto.
-- Cada ventana de un espacio tiene una pestaña fijada de Next Desk con su nombre. Chrome suele mostrar solo el icono de las pestañas fijadas. Pasá el cursor por encima para ver el nombre completo. Next Desk vuelve a fijarla al principio si la cerrás, la movés, la desfijás o abrís un sitio desde ella.
+- Cada ventana de un espacio muestra su nombre en la primera pestaña no fijada. Las pestañas web que decidiste fijar siguen delante. Next Desk recupera la pestaña identificadora si la cerrás, la movés, la fijás o navegás a otro sitio desde ella.
 - Seleccioná un espacio en el panel para enfocarlo. Si está cerrado, se abre una ventana con sus páginas, orden, pestañas fijadas, grupos y pestaña activa.
 - Desde el menú **•••** de cada fila podés renombrar un espacio, mover la pestaña activa a otro espacio o eliminar el espacio. Al eliminarlo, las pestañas abiertas siguen en Chrome y la confirmación aparece en un aviso que se cierra solo.
 - Presioná **Ctrl + Mayús + Y** en Windows o Linux, o **⌘ + Mayús + Y** en macOS, para alternar entre los últimos dos espacios que usaste. Podés cambiar la combinación en `chrome://extensions/shortcuts`.
