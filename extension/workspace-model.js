@@ -17,6 +17,10 @@ export const MESSAGE = Object.freeze({
   MOVE: "move",
   TAKE_MOVE_REQUEST: "take-move-request",
   RECOVER: "recover",
+  DRIVE_STATUS: "drive-status",
+  DRIVE_CONNECT: "drive-connect",
+  DRIVE_SYNC: "drive-sync",
+  DRIVE_DISCONNECT: "drive-disconnect",
   EXPORT: "export",
   IMPORT: "import",
 });
@@ -88,35 +92,38 @@ export function readBackup(content) {
     throw invalidBackup();
   }
 
-  return backup.workspaces.map((workspace) => {
-    const snapshot = workspace?.snapshot;
-    if (!Array.isArray(snapshot?.tabs) || !Array.isArray(snapshot.groups) ||
-        !Number.isInteger(snapshot.activeIndex) || snapshot.activeIndex < 0 ||
-        snapshot.activeIndex >= Math.max(1, snapshot.tabs.length)) {
+  return backup.workspaces.map((workspace) => readWorkspace(workspace, crypto.randomUUID()));
+}
+
+/** Normalizes a workspace payload from a backup or a Google Drive document. */
+export function readWorkspace(workspace, id) {
+  const snapshot = workspace?.snapshot;
+  if (!Array.isArray(snapshot?.tabs) || !Array.isArray(snapshot.groups) ||
+      !Number.isInteger(snapshot.activeIndex) || snapshot.activeIndex < 0 ||
+      snapshot.activeIndex >= Math.max(1, snapshot.tabs.length)) {
+    throw invalidBackup();
+  }
+
+  const groups = snapshot.groups.map((group) => {
+    if (typeof group?.title !== "string" || !GROUP_COLORS.has(group.color) || typeof group.collapsed !== "boolean") {
       throw invalidBackup();
     }
-
-    const groups = snapshot.groups.map((group) => {
-      if (typeof group?.title !== "string" || !GROUP_COLORS.has(group.color) || typeof group.collapsed !== "boolean") {
-        throw invalidBackup();
-      }
-      return { title: group.title, color: group.color, collapsed: group.collapsed };
-    });
-
-    const tabs = snapshot.tabs.map((tab) => {
-      const url = restorableUrl(tab?.url);
-      const groupIndex = tab?.groupIndex;
-      if (!url || typeof tab.pinned !== "boolean" ||
-          (groupIndex !== null && (!Number.isInteger(groupIndex) || groupIndex < 0 || groupIndex >= groups.length || tab.pinned))) {
-        throw invalidBackup();
-      }
-      return { url, pinned: tab.pinned, groupIndex };
-    });
-
-    return {
-      id: crypto.randomUUID(),
-      name: workspaceName(workspace.name),
-      snapshot: { tabs, groups, activeIndex: snapshot.activeIndex },
-    };
+    return { title: group.title, color: group.color, collapsed: group.collapsed };
   });
+
+  const tabs = snapshot.tabs.map((tab) => {
+    const url = restorableUrl(tab?.url);
+    const groupIndex = tab?.groupIndex;
+    if (!url || typeof tab.pinned !== "boolean" ||
+        (groupIndex !== null && (!Number.isInteger(groupIndex) || groupIndex < 0 || groupIndex >= groups.length || tab.pinned))) {
+      throw invalidBackup();
+    }
+    return { url, pinned: tab.pinned, groupIndex };
+  });
+
+  return {
+    id,
+    name: workspaceName(workspace.name),
+    snapshot: { tabs, groups, activeIndex: snapshot.activeIndex },
+  };
 }

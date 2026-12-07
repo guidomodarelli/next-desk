@@ -1,0 +1,221 @@
+import { STORAGE_KEY, WorkspaceError } from "../workspace-model.js";
+import { DriveRequestError, isExpiredToken, openGoogleDrive } from "./client.js";
+import {
+  DRIVE_SYNC_SCOPE, DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState, reconcileWorkspaces,
+} from "./model.js";
+
+const SYNC_ALARM = "sync-google-drive";
+const SYNC_INTERVAL_MINUTES = 2;
+const RUNNING_STATUS = { busy: true, message: "" };
+const INITIAL_STATUS = { busy: false, message: "" };
+const DRIVE_NOT_FOUND = 404;
+const SYNC_IN_PROGRESS = "Esperá a que termine la sincronización.";
+const AUTH_NEEDED = "Volvé a conectar tu cuenta de Google para sincronizar.";
+
+function isConfigured() {
+  return Boolean(chrome.runtime.getManifest().oauth2?.client_id);
+}
+
+async function getState() {
+  return (await chrome.storage.local.get(DRIVE_SYNC_STATE))[DRIVE_SYNC_STATE] ?? newSyncState();
+}
+
+async function accessToken(interactive) {
+  try {
+    const result = await chrome.identity.getAuthToken({ interactive, scopes: [DRIVE_SYNC_SCOPE], enableGranularPermissions: true });
+    if (result?.token && (!result.grantedScopes || result.grantedScopes.includes(DRIVE_SYNC_SCOPE))) return result.token;
+  } catch {
+    // Chrome can include provider details in error messages. Keep them out of logs and UI.
+  }
+  throw new WorkspaceError(interactive
+    ? "No se pudo conectar Google Drive. Confirmá el acceso con la cuenta del perfil de Chrome."
+    : AUTH_NEEDED);
+}
+
+function syncErrorMessage(error) {
+  if (error instanceof WorkspaceError) return error.message;
+  if (error instanceof DriveRequestError && error.status === 403) {
+    return "Google Drive rechazó el acceso. Revisá los permisos de la cuenta o consultá al administrador de Google Workspace.";
+  }
+  if (error instanceof DriveRequestError && error.operation === "document too large") {
+    return "Los datos de este equipo superan el límite de 5 MB para sincronizar.";
+  }
+  if (error instanceof DriveRequestError && error.operation === "validate device") {
+    return "Una copia de Drive tiene un formato que Next Desk no puede leer. Los espacios locales siguen disponibles.";
+  }
+  return "No se pudo sincronizar con Google Drive. Los cambios quedan guardados en este equipo.";
+}
+
+/**
+ * Runs OAuth and network work outside the normal window queue and only takes
+ * its lock to publish a consistent set of local spaces and sync metadata.
+ */
+export function installDriveSync({ transact, getOpenWorkspaceIds }) {
+  let operation;
+  const deviceCache = new Map();
+  async function status() {
+    const configured = isConfigured();
+    const state = await getState();
+    const status = (await chrome.storage.session.get(DRIVE_SYNC_STATUS))[DRIVE_SYNC_STATUS] ?? INITIAL_STATUS;
+    return {
+      configured, enabled: state.enabled, account: state.account?.email ?? "",
+      lastSyncedAt: state.lastSyncedAt, deferredCount: state.deferredCount,
+      busy: Boolean(operation) && status.busy, message: status.message,
+    };
+  }
+
+  async function getDriveSession(interactive) {
+    let token = await accessToken(interactive);
+    let drive = openGoogleDrive(token);
+    try {
+      return { drive, account: await drive.account() };
+    } catch (error) {
+      if (!isExpiredToken(error)) throw error;
+      await chrome.identity.removeCachedAuthToken({ token });
+      token = await accessToken(false);
+      drive = openGoogleDrive(token);
+      return { drive, account: await drive.account() };
+    }
+  }
+
+  async function synchronize(interactive) {
+    if (!isConfigured()) throw new WorkspaceError("Esta instalación todavía no tiene un cliente de Google configurado.");
+    const initial = await getState();
+    if (!interactive && !initial.enabled) return;
+
+    const { drive, account } = await getDriveSession(interactive);
+    if (initial.account && initial.account.id !== account.id) {
+      throw new WorkspaceError("Estos espacios están asociados a otra cuenta. Usá un perfil de Chrome separado para esta cuenta.");
+    }
+
+    if (interactive) {
+      await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: { ...initial, account, enabled: true } });
+      await chrome.alarms.create(SYNC_ALARM, { periodInMinutes: SYNC_INTERVAL_MINUTES });
+    }
+
+    const files = await drive.listDeviceFiles();
+    const ownFiles = files.filter((file) => file.appProperties?.device === initial.actor);
+    const preferred = ownFiles.find((file) => file.id === initial.fileId) ?? ownFiles[0];
+    const remote = files.filter((file) => file.appProperties?.device !== initial.actor);
+    const ownId = preferred?.id ?? (initial.fileCreated ? initial.fileId : null);
+    let removed = false;
+    const [published, documents] = await Promise.all([
+      ownId ? drive.readDeviceFile(ownId, initial.actor).catch((error) => {
+        if (error instanceof DriveRequestError && error.status === DRIVE_NOT_FOUND) {
+          removed = true;
+          return null;
+        }
+        throw error;
+      }) : null,
+      drive.readOtherDevices(remote, deviceCache),
+    ]);
+
+    const reconciled = await transact(async () => {
+      const state = await getState();
+      const { [STORAGE_KEY]: workspaces = [] } = await chrome.storage.local.get(STORAGE_KEY);
+      const openIds = await getOpenWorkspaceIds();
+      const { workspaces: merged, observed, owned, deferredCount, conflictCount } =
+        await reconcileWorkspaces(state, workspaces, documents, openIds);
+      const updated = { ...state, observed, owned, deferredCount };
+      const changed = JSON.stringify(merged) !== JSON.stringify(workspaces);
+      try {
+        await chrome.storage.local.set({ ...(changed && { [STORAGE_KEY]: merged }), [DRIVE_SYNC_STATE]: updated });
+      } catch (error) {
+        if (error instanceof Error && /QUOTA_BYTES/i.test(error.message)) {
+          throw new WorkspaceError("Los datos sincronizados superan el almacenamiento local de Next Desk.");
+        }
+        throw error;
+      }
+      return { state: updated, conflictCount };
+    });
+
+    let state = reconciled.state;
+    const records = Object.values(state.owned);
+    const json = JSON.stringify({ version: SYNC_FORMAT_VERSION, actor: state.actor, records });
+    if (records.length && published?.json !== json) {
+      const fileId = (removed ? null : ownId ?? state.fileId) ?? await drive.allocateFileId();
+      const exists = Boolean(published);
+      state = { ...state, fileId, fileCreated: exists };
+      await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: state });
+      await drive.writeDeviceFile(fileId, state.actor, json, exists);
+      state = { ...state, fileCreated: true };
+    }
+
+    await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: {
+      ...state, fileId: state.fileId ?? ownId, fileCreated: state.fileCreated || Boolean(published), lastSyncedAt: Date.now(),
+    } });
+    return { conflictCount: reconciled.conflictCount, deferredCount: state.deferredCount };
+  }
+
+  function run(interactive = false) {
+    if (operation) return Promise.reject(new WorkspaceError(SYNC_IN_PROGRESS));
+
+    operation = (async () => {
+      let message = "";
+      try {
+        await chrome.storage.session.set({ [DRIVE_SYNC_STATUS]: RUNNING_STATUS });
+        return await synchronize(interactive);
+      } catch (error) {
+        message = syncErrorMessage(error);
+        if (!(error instanceof WorkspaceError)) {
+          console.error("Drive sync failed", {
+            operation: error instanceof DriveRequestError ? error.operation : "reconcile",
+            status: error instanceof DriveRequestError ? error.status : undefined,
+          });
+        }
+        throw new WorkspaceError(message);
+      } finally {
+        try {
+          await chrome.storage.session.set({ [DRIVE_SYNC_STATUS]: { busy: false, message } });
+        } finally {
+          operation = undefined;
+        }
+      }
+    })();
+    return operation;
+  }
+
+  async function disconnect() {
+    if (operation) throw new WorkspaceError(SYNC_IN_PROGRESS);
+    operation = (async () => {
+      await chrome.storage.session.set({ [DRIVE_SYNC_STATUS]: RUNNING_STATUS });
+      const state = await getState();
+      deviceCache.clear();
+
+      // Pause writes before clearing the OAuth cache since a provider failure
+      // should never leave cloud sync active against the user's intent.
+      await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: { ...state, enabled: false } });
+      if (isConfigured()) {
+        await chrome.alarms.clear(SYNC_ALARM);
+        await chrome.identity.clearAllCachedAuthTokens();
+      }
+    })();
+    try {
+      await operation;
+    } finally {
+      try {
+        await chrome.storage.session.set({ [DRIVE_SYNC_STATUS]: INITIAL_STATUS });
+      } finally {
+        operation = undefined;
+      }
+    }
+  }
+
+  async function prepareAlarm() {
+    if (!isConfigured() || !(await getState()).enabled) return;
+    if (!await chrome.alarms.get(SYNC_ALARM)) {
+      await chrome.alarms.create(SYNC_ALARM, { periodInMinutes: SYNC_INTERVAL_MINUTES });
+    }
+  }
+
+  if (isConfigured()) {
+    chrome.alarms.onAlarm.addListener((alarm) => {
+      if (alarm.name === SYNC_ALARM) void run().catch(() => {});
+    });
+    const restoreAlarm = () => void prepareAlarm().catch(() => console.error("Drive sync alarm could not be restored"));
+    chrome.runtime.onStartup.addListener(restoreAlarm);
+    chrome.runtime.onInstalled.addListener(restoreAlarm);
+  }
+
+  return { status, connect: () => run(true), sync: () => run(), disconnect };
+}

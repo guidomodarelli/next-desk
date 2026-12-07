@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import { openGoogleDrive } from "../extension/drive-sync/client.js";
+import { newSyncState, readSyncDocument, reconcileWorkspaces, SYNC_FORMAT_VERSION } from "../extension/drive-sync/model.js";
+
+const WORKSPACE_ID = "project";
+const EMPTY = { tabs: [], groups: [], activeIndex: 0 };
+
+function workspace(name, suffix = "/") {
+  return { id: WORKSPACE_ID, name, snapshot: {
+    ...EMPTY, tabs: [{ url: `https://example.test${suffix}`, pinned: false, groupIndex: null }],
+  } };
+}
+
+function device(actor) {
+  return { ...newSyncState(), actor };
+}
+
+function published(state, result) {
+  return readSyncDocument({ version: SYNC_FORMAT_VERSION, actor: state.actor, records: Object.values(result.owned) });
+}
+
+test("imports the existing space on a second device and preserves later changes and deletion", async () => {
+  const first = device("first");
+  const second = device("second");
+  const original = workspace("Trabajo");
+  const uploaded = await reconcileWorkspaces(first, [original], [], new Set());
+  const downloaded = await reconcileWorkspaces(second, [], [published(first, uploaded)], new Set());
+
+  assert.deepEqual(downloaded.workspaces, [original]);
+  assert.deepEqual(downloaded.owned, {});
+
+  const edited = workspace("Trabajo actualizado", "/updated");
+  const changed = await reconcileWorkspaces({ ...second, ...downloaded }, [edited],
+    [published(first, uploaded)], new Set());
+  const replayed = await reconcileWorkspaces({ ...first, ...uploaded }, [original],
+    [published(second, changed)], new Set());
+  assert.deepEqual(replayed.workspaces, [edited]);
+
+  const missingDevice = await reconcileWorkspaces({ ...first, ...replayed }, [edited], [], new Set());
+  assert.deepEqual(missingDevice.workspaces, [edited]);
+  assert.deepEqual(missingDevice.owned[WORKSPACE_ID].value, edited);
+
+  const deleted = await reconcileWorkspaces({ ...second, ...changed }, [], [published(first, uploaded)], new Set());
+  assert.equal(deleted.owned[WORKSPACE_ID].value, null);
+  const reproducedDeletion = await reconcileWorkspaces({ ...first, ...replayed }, [edited],
+    [published(second, deleted)], new Set());
+  assert.deepEqual(reproducedDeletion.workspaces, []);
+  const missingDeletion = await reconcileWorkspaces({ ...first, ...reproducedDeletion }, [], [], new Set());
+  assert.deepEqual(missingDeletion.workspaces, []);
+  assert.equal(missingDeletion.owned[WORKSPACE_ID].value, null);
+});
+
+test("keeps simultaneous edits in one repeatable copy and defers updates to live windows", async () => {
+  const first = device("first");
+  const second = device("second");
+  const original = workspace("Trabajo");
+  const uploaded = await reconcileWorkspaces(first, [original], [], new Set());
+  const downloaded = await reconcileWorkspaces(second, [], [published(first, uploaded)], new Set());
+  const firstEdit = workspace("Trabajo desde A", "/first");
+  const secondEdit = workspace("Trabajo desde B", "/second");
+  const editedFirst = await reconcileWorkspaces({ ...first, ...uploaded }, [firstEdit], [], new Set());
+  const editedSecond = await reconcileWorkspaces({ ...second, ...downloaded }, [secondEdit], [], new Set());
+
+  const live = await reconcileWorkspaces({ ...second, ...editedSecond }, [secondEdit],
+    [published(first, editedFirst)], new Set([WORKSPACE_ID]));
+  assert.deepEqual(live.workspaces.find(({ id }) => id === WORKSPACE_ID), secondEdit);
+  assert.equal(live.deferredCount, 1);
+  assert.equal(live.conflictCount, 1);
+
+  const afterClose = await reconcileWorkspaces({ ...second, ...live }, live.workspaces,
+    [published(first, editedFirst)], new Set());
+  assert.deepEqual(afterClose.workspaces.find(({ id }) => id === WORKSPACE_ID), firstEdit);
+  assert.equal(afterClose.workspaces.filter(({ name }) => name.endsWith(" (conflicto)")).length, 1);
+
+  const independentlyMerged = await reconcileWorkspaces({ ...first, ...editedFirst }, [firstEdit],
+    [published(second, afterClose)], new Set());
+  assert.deepEqual(independentlyMerged.workspaces, afterClose.workspaces);
+});
+
+test("rejects a malformed cloud document before accepting any revisions", () => {
+  assert.throws(() => readSyncDocument({ version: SYNC_FORMAT_VERSION, actor: "first",
+    records: [{ id: WORKSPACE_ID, clock: { first: 0 }, value: workspace("Trabajo") }],
+  }), /Invalid Next Desk revision clock/);
+});
+
+test("uses the private Drive folder and reconciles a retried upload over HTTP", async () => {
+  const requests = [];
+  const token = crypto.randomUUID();
+  const actor = "device";
+  const fileId = "allocated-file";
+  const document = { version: SYNC_FORMAT_VERSION, actor, records: [] };
+  let content;
+  let metadata;
+  let failCreate = true;
+
+  const endpoint = createServer(async (request, response) => {
+    const url = new URL(request.url, "http://localhost");
+    requests.push({ method: request.method, path: url.pathname, query: url.search, authorized: request.headers.authorization === `Bearer ${token}` });
+    const answer = (status, data) => {
+      response.writeHead(status, { "Content-Type": "application/json" });
+      response.end(JSON.stringify(data));
+    };
+    if (url.pathname.endsWith("/about")) return answer(200, { user: { permissionId: "account" } });
+    if (url.pathname.endsWith("/generateIds")) return answer(200, { ids: [fileId] });
+    if (request.method === "GET" && url.pathname.endsWith("/files")) {
+      return url.searchParams.has("pageToken") ? answer(200, { files: [{ id: fileId, appProperties: metadata.appProperties }] })
+        : answer(200, { nextPageToken: "next", files: [] });
+    }
+    if (request.method === "GET") return answer(200, content);
+
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const body = Buffer.concat(chunks).toString();
+    if (request.method === "PATCH") {
+      content = JSON.parse(body);
+      return answer(200, { id: fileId });
+    }
+    if (content) return answer(409, {});
+    const parts = body.split("\r\n\r\n");
+    metadata = JSON.parse(parts[1].split("\r\n")[0]);
+    content = JSON.parse(parts[2].split("\r\n")[0]);
+    if (failCreate) {
+      failCreate = false;
+      return answer(503, {});
+    }
+    return answer(200, { id: fileId });
+  });
+
+  await new Promise((resolve) => endpoint.listen(0, "127.0.0.1", resolve));
+  try {
+    const server = `http://127.0.0.1:${endpoint.address().port}`;
+    const drive = openGoogleDrive(token, { fetcher: (url, options) => fetch(`${server}${url.pathname}${url.search}`, options) });
+    assert.deepEqual(await drive.account(), { id: "account", email: "" });
+    assert.equal(await drive.allocateFileId(), fileId);
+    await assert.rejects(drive.writeDeviceFile(fileId, actor, JSON.stringify(document), false), { status: 503 });
+    await drive.writeDeviceFile(fileId, actor, JSON.stringify(document), false);
+    assert.deepEqual(metadata.parents, ["appDataFolder"]);
+    assert.equal(metadata.id, fileId);
+    assert.deepEqual(await drive.listDeviceFiles(), [{ id: fileId, appProperties: metadata.appProperties }]);
+    const updated = { ...document, records: [{ id: WORKSPACE_ID, clock: { [actor]: 1 }, value: workspace("Trabajo") }] };
+    await drive.writeDeviceFile(fileId, actor, JSON.stringify(updated), true);
+    assert.equal((await drive.readDeviceFile(fileId, actor)).records[0].value.name, "Trabajo");
+    assert.equal(requests.filter(({ method }) => method === "PATCH").length, 1);
+    assert.ok(requests.every(({ authorized }) => authorized));
+    assert.ok(requests.some(({ query }) => query.includes("spaces=appDataFolder")));
+  } finally {
+    endpoint.closeAllConnections();
+    await new Promise((resolve) => endpoint.close(resolve));
+  }
+});

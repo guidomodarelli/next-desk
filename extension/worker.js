@@ -3,6 +3,7 @@ import {
   RECENT_WORKSPACES_KEY, STORAGE_KEY, SWITCH_RECENT_COMMAND,
   WorkspaceError, captureSnapshot, readBackup, restorableUrl, workspaceName,
 } from "./workspace-model.js";
+import { installDriveSync } from "./drive-sync/controller.js";
 import { findRestoredWindows } from "./workspace-recovery.js";
 
 const NORMAL_WINDOW = "normal";
@@ -386,10 +387,27 @@ function trackWindow(windowId) {
   track(() => persistWindow(windowId), windowId);
 }
 
+const driveSync = installDriveSync({
+  transact: enqueue,
+  getOpenWorkspaceIds: async () => {
+    const [bindings, windows] = await Promise.all([getBindings(), chrome.windows.getAll({ windowTypes: [NORMAL_WINDOW] })]);
+    const open = new Set(windows.filter((window) => !window.incognito).map((window) => window.id));
+    return new Set(Object.entries(bindings).filter(([, windowId]) => open.has(windowId)).map(([id]) => id));
+  },
+});
+
+const driveActions = new Map([
+  [MESSAGE.DRIVE_STATUS, driveSync.status],
+  [MESSAGE.DRIVE_CONNECT, driveSync.connect],
+  [MESSAGE.DRIVE_SYNC, driveSync.sync],
+  [MESSAGE.DRIVE_DISCONNECT, driveSync.disconnect],
+]);
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !message || !Object.values(MESSAGE).includes(message.type)) return false;
 
-  void enqueue(() => dispatch(message)).then(
+  const driveAction = driveActions.get(message.type);
+  void (driveAction ? driveAction() : enqueue(() => dispatch(message))).then(
     (result) => sendResponse({ result }),
     (error) => {
       if (!(error instanceof WorkspaceError)) console.error("Workspace action failed", { action: message.type });
