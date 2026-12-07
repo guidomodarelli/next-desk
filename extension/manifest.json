@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Next Desk",
+  "version": "0.3.0",
+  "description": "Guardá tus pestañas por proyecto y abrí cada espacio en su propia ventana.",
+  "minimum_chrome_version": "116",
+  "incognito": "not_allowed",
+  "permissions": [
+    "storage",
+    "tabs",
+    "tabGroups",
+    "sidePanel",
+    "contextMenus"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "action": {
+    "default_title": "Next Desk",
+    "default_icon": "icons/32.png"
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "switch-recent-workspace": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y",
+        "mac": "Command+Shift+Y"
+      },
+      "description": "Alternar entre espacios recientes"
+    }
+  }
+}

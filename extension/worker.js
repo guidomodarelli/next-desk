@@ -1,0 +1,459 @@
+import {
+  BACKUP_FILE_LIMIT, BACKUP_VERSION, BINDINGS_KEY, MESSAGE, MOVE_REQUEST_KEY, NEW_TAB,
+  RECENT_WORKSPACES_KEY, STORAGE_KEY, SWITCH_RECENT_COMMAND,
+  WorkspaceError, captureSnapshot, readBackup, restorableUrl, workspaceName,
+} from "./workspace-model.js";
+import { findRestoredWindows } from "./workspace-recovery.js";
+
+const NORMAL_WINDOW = "normal";
+const MOVE_TO_END = -1;
+const RECENT_LIMIT = 2;
+const MOVE_MENU_ID = "move-tab-to-next-desk";
+const PAGE_MENU_CONTEXT = "page";
+const EMPTY_SNAPSHOT = { tabs: [], groups: [], activeIndex: 0 };
+const closingWindows = new Set();
+let queuedOperation = Promise.resolve();
+
+/** Serializes writes from panels and Chrome events across all windows. */
+function enqueue(operation) {
+  const result = queuedOperation.then(operation);
+  queuedOperation = result.catch(() => {});
+  return result;
+}
+
+async function getWorkspaces() {
+  return (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] ?? [];
+}
+
+async function getBindings() {
+  return (await chrome.storage.session.get(BINDINGS_KEY))[BINDINGS_KEY] ?? {};
+}
+
+async function bindWindow(workspaceId, windowId) {
+  const bindings = await getBindings();
+  bindings[workspaceId] = windowId;
+  await chrome.storage.session.set({ [BINDINGS_KEY]: bindings });
+}
+
+async function releaseWindow(windowId) {
+  const bindings = await getBindings();
+  const workspaceId = Object.keys(bindings).find((id) => bindings[id] === windowId);
+  if (!workspaceId) return;
+  delete bindings[workspaceId];
+  await chrome.storage.session.set({ [BINDINGS_KEY]: bindings });
+}
+
+async function getNormalWindow(windowId) {
+  const windows = await chrome.windows.getAll({ windowTypes: [NORMAL_WINDOW] });
+  return windows.find((window) => window.id === windowId && !window.incognito);
+}
+
+async function snapshotWindow(windowId) {
+  const [tabs, groups] = await Promise.all([
+    chrome.tabs.query({ windowId }),
+    chrome.tabGroups.query({ windowId }),
+  ]);
+  return captureSnapshot(tabs, groups);
+}
+
+/**
+ * Whole-window teardown produces ordinary tab/group updates. Keep the last
+ * usable snapshot when the window is closing. A live window can save zero tabs.
+ */
+async function persistWindow(windowId) {
+  if (closingWindows.has(windowId)) return;
+  const bindings = await getBindings();
+  const workspaceId = Object.keys(bindings).find((id) => bindings[id] === windowId);
+  if (!workspaceId || !await getNormalWindow(windowId)) return;
+
+  const snapshot = await snapshotWindow(windowId);
+  if (closingWindows.has(windowId)) return;
+
+  const workspaces = await getWorkspaces();
+  const workspace = workspaces.find((item) => item.id === workspaceId);
+  if (!workspace || JSON.stringify(workspace.snapshot) === JSON.stringify(snapshot)) return;
+
+  workspace.snapshot = snapshot;
+  await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+}
+
+async function restoreGroups(windowId, snapshot, openedTabs) {
+  for (const [groupIndex, group] of snapshot.groups.entries()) {
+    const tabIds = openedTabs.filter((tab, tabIndex) => snapshot.tabs[tabIndex]?.groupIndex === groupIndex)
+      .map((tab) => tab.id);
+    if (tabIds.length === 0) continue;
+    const groupId = await chrome.tabs.group({ tabIds, createProperties: { windowId } });
+    await chrome.tabGroups.update(groupId, group);
+  }
+}
+
+async function focusWindow(window) {
+  const focus = window.state === "minimized" ? { state: "normal", focused: true } : { focused: true };
+  await chrome.windows.update(window.id, focus);
+}
+
+async function getRecentWorkspaces() {
+  return (await chrome.storage.local.get(RECENT_WORKSPACES_KEY))[RECENT_WORKSPACES_KEY] ?? [];
+}
+
+async function recordRecentWorkspace(id) {
+  const recent = await getRecentWorkspaces();
+  if (recent[0] === id) return;
+  await chrome.storage.local.set({
+    [RECENT_WORKSPACES_KEY]: [id, ...recent.filter((workspaceId) => workspaceId !== id)].slice(0, RECENT_LIMIT),
+  });
+}
+
+async function openWorkspace(workspace, { focused = true, openCopy = false, ignoredWindowId } = {}) {
+  const bindings = await getBindings();
+  const existingWindow = await getNormalWindow(bindings[workspace.id]);
+  if (existingWindow) {
+    if (focused) {
+      await focusWindow(existingWindow);
+      await recordRecentWorkspace(workspace.id);
+    }
+    return { windowId: existingWindow.id };
+  }
+
+  if (!openCopy) {
+    const matches = await findRestoredWindows(workspace, bindings, ignoredWindowId);
+    if (matches.length) {
+      return { recovery: { windowId: matches.length === 1 ? matches[0].id : null } };
+    }
+  }
+
+  const { snapshot } = workspace;
+  const urls = snapshot.tabs.map((tab) => tab.url);
+  const window = await chrome.windows.create({ url: urls.length ? urls : NEW_TAB, type: NORMAL_WINDOW, focused });
+  await bindWindow(workspace.id, window.id);
+  if (focused) await recordRecentWorkspace(workspace.id);
+
+  // Chrome opens the URLs together, then applies metadata to the existing tabs.
+  // If metadata fails, focus the same live window on retry instead of reopening URLs.
+  try {
+    const openedTabs = (await chrome.tabs.query({ windowId: window.id }))
+      .sort((firstTab, secondTab) => firstTab.index - secondTab.index);
+    if (urls.length && openedTabs.length !== urls.length) {
+      return { windowId: window.id, warning: "Chrome abrió una cantidad inesperada de pestañas. Revisá la ventana del espacio." };
+    }
+    for (const [index, tab] of snapshot.tabs.entries()) {
+      if (tab.pinned) await chrome.tabs.update(openedTabs[index].id, { pinned: true });
+    }
+    await restoreGroups(window.id, snapshot, openedTabs);
+    const activeTab = openedTabs[snapshot.activeIndex];
+    if (activeTab && activeTab.active === false) await chrome.tabs.update(activeTab.id, { active: true });
+    return { windowId: window.id };
+  } catch {
+    return { windowId: window.id, warning: "Las páginas se abrieron. Chrome no pudo recuperar todo el orden, los grupos o las pestañas fijadas." };
+  }
+}
+
+async function createWorkspace(message, workspaces, bindings) {
+  const name = workspaceName(message.name);
+  const workspace = { id: crypto.randomUUID(), name, snapshot: EMPTY_SNAPSHOT };
+  if (message.capture === true) {
+    const window = await getNormalWindow(message.windowId);
+    if (!window) throw new WorkspaceError("Abrí el panel desde una ventana normal de Chrome.");
+    if (Object.values(bindings).includes(window.id)) {
+      throw new WorkspaceError("Esta ventana ya pertenece a un espacio.");
+    }
+    workspace.snapshot = await snapshotWindow(window.id);
+    await chrome.storage.local.set({ [STORAGE_KEY]: [...workspaces, workspace] });
+    await bindWindow(workspace.id, window.id);
+    await recordRecentWorkspace(workspace.id);
+    await persistWindow(window.id);
+    return {};
+  }
+
+  await chrome.storage.local.set({ [STORAGE_KEY]: [...workspaces, workspace] });
+  try {
+    return await openWorkspace(workspace);
+  } catch {
+    return { warning: "El espacio se guardó. Seleccionalo para intentar abrir su ventana." };
+  }
+}
+
+async function getMovableTab(windowId, tabId) {
+  const window = await getNormalWindow(windowId);
+  if (!window) throw new WorkspaceError("Abrí el panel desde una ventana normal de Chrome.");
+
+  const tabs = await chrome.tabs.query({ windowId });
+  const tab = tabId === undefined
+    ? tabs.find((entry) => entry.active)
+    : tabs.find((entry) => entry.id === tabId);
+  const url = restorableUrl(tab?.pendingUrl || tab?.url);
+  if (!url || url === NEW_TAB) {
+    throw new WorkspaceError("Elegí una pestaña web que siga abierta en esta ventana.");
+  }
+
+  return { tab, tabCount: tabs.length };
+}
+
+async function moveTabToWorkspace({ windowId: sourceWindowId, tabId, openCopy }, workspace) {
+  const { tab, tabCount } = await getMovableTab(sourceWindowId, tabId);
+  const destination = await openWorkspace(workspace, { focused: false, openCopy, ignoredWindowId: sourceWindowId });
+  if (destination.recovery) return { recovery: { ...destination.recovery, tabId: tab.id } };
+  if (destination.windowId === sourceWindowId) throw new WorkspaceError("La pestaña ya está en ese espacio.");
+
+  let placeholder;
+  if (tabCount === 1) {
+    placeholder = await chrome.tabs.create({ windowId: sourceWindowId, active: false });
+  }
+
+  let moved;
+  try {
+    const index = tab.pinned
+      ? (await chrome.tabs.query({ windowId: destination.windowId, pinned: true })).length
+      : MOVE_TO_END;
+    moved = await chrome.tabs.move(tab.id, { windowId: destination.windowId, index });
+    if (moved?.windowId !== destination.windowId) throw new Error("Tab did not reach the requested window");
+  } catch {
+    if (placeholder) {
+      const current = await chrome.tabs.get(placeholder.id).catch(() => null);
+      if (current && (current.pendingUrl || current.url) === NEW_TAB) await chrome.tabs.remove(current.id).catch(() => {});
+    }
+    throw new WorkspaceError("Chrome no pudo mover la pestaña. Revisá la ventana de destino y volvé a intentar.");
+  }
+  let warning = destination.warning;
+  if (tab.pinned && !moved.pinned) {
+    try {
+      await chrome.tabs.update(tab.id, { pinned: true });
+    } catch {
+      warning = "La pestaña se movió. Chrome no pudo fijarla en el destino.";
+    }
+  }
+  try {
+    await persistWindow(destination.windowId);
+    await persistWindow(sourceWindowId);
+  } catch {
+    return { warning: "La pestaña se movió. La próxima modificación de cada ventana volverá a intentar guardar el espacio." };
+  }
+  return { windowId: destination.windowId, warning };
+}
+
+async function linkWindow(workspace, windowId, workspaces, bindings, { focused = true } = {}) {
+  const window = await getNormalWindow(windowId);
+  if (!window || Object.values(bindings).includes(window.id)) {
+    throw new WorkspaceError("Usá una ventana normal que no pertenezca a otro espacio.");
+  }
+  if (await getNormalWindow(bindings[workspace.id])) {
+    throw new WorkspaceError("Ese espacio ya tiene una ventana abierta.");
+  }
+
+  workspace.snapshot = await snapshotWindow(window.id);
+  await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+  await bindWindow(workspace.id, window.id);
+  await persistWindow(window.id);
+  if (focused) {
+    await focusWindow(window);
+    await recordRecentWorkspace(workspace.id);
+  }
+  return {};
+}
+
+/**
+ * Alternates between the two most recently focused spaces. When Chrome already
+ * restored an unbound match, the shortcut focuses it without adopting it.
+ */
+async function switchRecentWorkspace(tabWindowId) {
+  const [recent, workspaces, bindings] = await Promise.all([getRecentWorkspaces(), getWorkspaces(), getBindings()]);
+  const entries = recent.map((id) => workspaces.find((workspace) => workspace.id === id)).filter(Boolean);
+  if (entries.length < RECENT_LIMIT) return;
+
+  const sourceWindowId = tabWindowId ?? (await chrome.windows.getLastFocused({ windowTypes: [NORMAL_WINDOW] })).id;
+  let currentId = Object.keys(bindings).find((id) => bindings[id] === sourceWindowId);
+  if (!currentId) {
+    for (const entry of entries) {
+      if (bindings[entry.id] !== undefined) continue;
+      const matches = await findRestoredWindows(entry, bindings);
+      if (matches.length === 1 && matches[0].id === sourceWindowId) {
+        currentId = entry.id;
+        break;
+      }
+    }
+  }
+
+  const target = entries.find((entry) => entry.id !== currentId);
+  if (!target) return;
+  const result = await openWorkspace(target);
+  if (result.recovery?.windowId != null) {
+    const window = await getNormalWindow(result.recovery.windowId);
+    if (window) {
+      await focusWindow(window);
+      await recordRecentWorkspace(target.id);
+    }
+  }
+}
+
+function moveRequestKey(windowId) {
+  return `${MOVE_REQUEST_KEY}:${windowId}`;
+}
+
+async function takeMoveRequest(windowId) {
+  const key = moveRequestKey(windowId);
+  const request = (await chrome.storage.session.get(key))[key];
+  if (request) await chrome.storage.session.remove(key);
+  return request ?? null;
+}
+
+function handleMoveContextClick(info, tab) {
+  if (info.menuItemId !== MOVE_MENU_ID || tab?.id === undefined || tab.incognito) return;
+
+  // Invoke the side-panel API in the click handler to retain Chrome's user gesture.
+  const opened = chrome.sidePanel.open({ windowId: tab.windowId });
+  void opened.then(() => enqueue(async () => {
+    await chrome.storage.session.set({ [moveRequestKey(tab.windowId)]: { tabId: tab.id } });
+  })).catch(() => console.error("Workspace move picker could not open", { windowId: tab.windowId }));
+}
+
+async function dispatch(message) {
+  const workspaces = await getWorkspaces();
+  const bindings = await getBindings();
+
+  switch (message.type) {
+    case MESSAGE.LIST: {
+      const windows = await chrome.windows.getAll({ windowTypes: [NORMAL_WINDOW] });
+      const windowIds = new Set(windows.filter((window) => !window.incognito).map((window) => window.id));
+      return workspaces.map(({ id, name, snapshot }) => ({
+        id, name, tabCount: snapshot.tabs.filter((tab) => tab.url !== NEW_TAB).length,
+        open: windowIds.has(bindings[id]), current: bindings[id] === message.windowId,
+      }));
+    }
+    case MESSAGE.TAKE_MOVE_REQUEST:
+      return takeMoveRequest(message.windowId);
+    case MESSAGE.CREATE:
+      return createWorkspace(message, workspaces, bindings);
+    case MESSAGE.EXPORT:
+      return { version: BACKUP_VERSION, workspaces: workspaces.map(({ id, ...workspace }) => workspace) };
+    case MESSAGE.IMPORT: {
+      if (typeof message.content !== "string" || new Blob([message.content]).size > BACKUP_FILE_LIMIT) {
+        throw new WorkspaceError("Elegí una copia de hasta 5 MB.");
+      }
+      const imported = readBackup(message.content);
+      await chrome.storage.local.set({ [STORAGE_KEY]: [...workspaces, ...imported] });
+      return { count: imported.length };
+    }
+  }
+
+  const workspace = workspaces.find((item) => item.id === message.id);
+  if (!workspace) throw new WorkspaceError("Ese espacio ya no está disponible. Actualizá la lista.");
+
+  switch (message.type) {
+    case MESSAGE.OPEN:
+      return openWorkspace(workspace, { openCopy: message.openCopy === true });
+    case MESSAGE.LINK:
+      return linkWindow(workspace, message.windowId, workspaces, bindings);
+    case MESSAGE.RECOVER: {
+      const sourceWindowId = message.tabId === undefined ? undefined : message.windowId;
+      if (sourceWindowId !== undefined) await getMovableTab(sourceWindowId, message.tabId);
+      const matches = await findRestoredWindows(workspace, bindings, sourceWindowId);
+      if (matches.length !== 1 || matches[0].id !== message.recoveryWindowId) {
+        throw new WorkspaceError("La ventana cambió. Volvé a elegir el espacio para comprobar la coincidencia.");
+      }
+      await linkWindow(workspace, matches[0].id, workspaces, bindings, { focused: message.tabId === undefined });
+      if (message.tabId === undefined) return {};
+      try {
+        return await moveTabToWorkspace(message, workspace);
+      } catch (error) {
+        if (!(error instanceof WorkspaceError)) console.error("Move failed after workspace recovery", { workspaceId: workspace.id });
+        return { warning: "La ventana quedó vinculada. Volvé a elegir la pestaña y el destino para completar el traslado." };
+      }
+    }
+    case MESSAGE.RENAME:
+      workspace.name = workspaceName(message.name);
+      await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+      return {};
+    case MESSAGE.REMOVE:
+      await chrome.storage.local.set({ [STORAGE_KEY]: workspaces.filter((item) => item.id !== workspace.id) });
+      if (bindings[workspace.id] !== undefined) await releaseWindow(bindings[workspace.id]);
+      const recent = await getRecentWorkspaces();
+      if (recent.includes(workspace.id)) {
+        await chrome.storage.local.set({ [RECENT_WORKSPACES_KEY]: recent.filter((id) => id !== workspace.id) });
+      }
+      return {};
+    case MESSAGE.MOVE:
+      return moveTabToWorkspace({ ...message, openCopy: message.openCopy === true }, workspace);
+    default:
+      throw new WorkspaceError("La acción no está disponible.");
+  }
+}
+
+function track(operation, windowId) {
+  void enqueue(operation).catch(() => console.error("Workspace snapshot update failed", { windowId }));
+}
+
+function trackWindow(windowId) {
+  track(() => persistWindow(windowId), windowId);
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id || !message || !Object.values(MESSAGE).includes(message.type)) return false;
+
+  void enqueue(() => dispatch(message)).then(
+    (result) => sendResponse({ result }),
+    (error) => {
+      if (!(error instanceof WorkspaceError)) console.error("Workspace action failed", { action: message.type });
+      sendResponse({
+        error: error instanceof WorkspaceError ? error.message :
+          "Chrome no pudo completar la acción. Revisá el espacio y volvé a intentar.",
+      });
+    },
+  );
+  return true;
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  const tabContext = chrome.contextMenus.ContextType?.TAB;
+  chrome.contextMenus.create({
+    id: MOVE_MENU_ID,
+    title: "Mover a Next Desk…",
+    contexts: tabContext ? [tabContext, PAGE_MENU_CONTEXT] : [PAGE_MENU_CONTEXT],
+  }, () => {
+    if (chrome.runtime.lastError) console.error("Workspace context menu could not be configured");
+  });
+  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
+    console.error("Workspace panel was not configured for the toolbar button");
+  });
+});
+
+chrome.contextMenus.onClicked.addListener(handleMoveContextClick);
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command === SWITCH_RECENT_COMMAND) track(() => switchRecentWorkspace(tab?.windowId), tab?.windowId);
+});
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  track(async () => {
+    // Read the current focus after prior operations, so a delayed event cannot
+    // overwrite a more recent switch that the worker already completed.
+    const window = await getNormalWindow(windowId);
+    if (!window?.focused) return;
+    const bindings = await getBindings();
+    const id = Object.keys(bindings).find((workspaceId) => bindings[workspaceId] === windowId);
+    if (id) await recordRecentWorkspace(id);
+  }, windowId);
+});
+
+chrome.tabs.onCreated.addListener((tab) => trackWindow(tab.windowId));
+chrome.tabs.onUpdated.addListener((tabId, changes, tab) => trackWindow(tab.windowId));
+chrome.tabs.onActivated.addListener(({ windowId }) => trackWindow(windowId));
+chrome.tabs.onMoved.addListener((tabId, { windowId }) => trackWindow(windowId));
+chrome.tabs.onAttached.addListener((tabId, { newWindowId }) => trackWindow(newWindowId));
+chrome.tabs.onDetached.addListener((tabId, { oldWindowId }) => trackWindow(oldWindowId));
+chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) => {
+  if (isWindowClosing) closingWindows.add(windowId);
+  else trackWindow(windowId);
+});
+chrome.windows.onRemoved.addListener((windowId) => {
+  closingWindows.add(windowId);
+  track(async () => {
+    try {
+      await releaseWindow(windowId);
+      await chrome.storage.session.remove(moveRequestKey(windowId));
+    } finally {
+      closingWindows.delete(windowId);
+    }
+  }, windowId);
+});
+chrome.tabGroups.onCreated.addListener((group) => trackWindow(group.windowId));
+chrome.tabGroups.onUpdated.addListener((group) => trackWindow(group.windowId));
+chrome.tabGroups.onRemoved.addListener((group) => trackWindow(group.windowId));

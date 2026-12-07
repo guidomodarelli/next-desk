@@ -1,0 +1,93 @@
+:root {
+  --font-inter: system-ui;
+  --font-geist: system-ui;
+  color-scheme: light;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+*, ::before, ::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: var(--text-base)/var(--leading-body) var(--font-body);
+}
+.panel {
+  display: grid;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+.new-workspace { justify-self: stretch; }
+.workspace-section {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+.workspace-section h1 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.workspace-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspace-list li { min-inline-size: 0; }
+.workspace-list li + li { border-block-start: 1px solid var(--border-subtle); }
+.workspace-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+.workspace-row .workspace-open,
+.move-list .move-destination {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: auto;
+  justify-content: flex-start;
+  padding: var(--space-2) var(--space-3);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-row .workspace-open { padding-inline-end: var(--space-7); }
+.workspace-arrow {
+  position: absolute;
+  inset-inline-start: calc(100% + var(--space-2));
+  color: var(--text-muted);
+}
+.workspace-row[data-current="true"] .workspace-open { background: var(--accent-subtle); }
+.workspace-copy {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-1);
+  justify-items: start;
+}
+.workspace-name {
+  max-inline-size: 100%;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-meta,
+.dialog-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.workspace-meta {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+.move-list { margin-block-end: var(--space-4); }
+.workspace-dialog { max-inline-size: calc(100vw - 1.5rem); }
+.dialog-form, .backup-actions {
+  display: grid;
+  gap: var(--space-3);
+}
+.dialog-actions { justify-content: flex-end; }
+.backup-actions > button { justify-self: start; }
