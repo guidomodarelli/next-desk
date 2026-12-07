@@ -54,6 +54,10 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     await panel.getByRole("heading", { name: "Tus espacios", level: 1 }).waitFor();
     assert.equal(await panel.getByRole("heading", { name: "Next Desk" }).count(), 0);
     await panel.getByText("Creá un espacio", { exact: false }).waitFor();
+    const synchronization = panel.getByRole("button", { name: "Sincronización con Google Drive" });
+    await synchronization.click();
+    await panel.getByText(/cargá una versión de Next Desk con un cliente OAuth configurado/).waitFor();
+    await synchronization.click();
 
     const source = await panel.evaluate(async (origin) => {
       const { id: sourceId } = await chrome.windows.getCurrent();

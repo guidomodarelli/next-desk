@@ -22,6 +22,10 @@ La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **R
 
 El guardado es automático y local al perfil de Chrome. Los espacios se abren a demanda desde el panel después de reiniciar Chrome. Si Chrome restaura una ventana, Next Desk compara sus URLs, orden y pestañas fijadas con los datos del espacio. Cuando hay una coincidencia, podés vincular la ventana existente o abrir una copia. Si coinciden varias ventanas, usá **Vincular esta ventana** desde el panel de la que quieras conservar. El atajo puede enfocar una ventana recuperada y el autoguardado se reanuda cuando confirmás el vínculo. Las pestañas web se guardan como URLs, por lo que un formulario sin guardar puede perderse al cerrar su ventana. Las pestañas internas, salvo la página de nueva pestaña, y los archivos locales quedan fuera de la copia.
 
+## Sincronizar entre equipos
+
+[Configuración de Google Drive](GOOGLE-DRIVE.md) explica cómo registrar el cliente OAuth, probarlo en tu perfil y preparar una distribución con el mismo ID en todos los equipos.
+
 ## Compilar y verificar
 
 El panel usa la versión gratuita de Arc UI. El código fuente se copia desde el registro oficial y se mantiene en [src/arc](src/arc/). La distribución incluye la [licencia MIT de Arc](extension/ARC-LICENSE.txt). Los ajustes locales permiten dar nombres accesibles a las acciones, traducir mensajes de importación y desactivar la selección de archivos durante una operación.

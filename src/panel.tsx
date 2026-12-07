@@ -17,6 +17,7 @@ import type { FileDropzoneUpload } from "./arc/file-dropzone/file-dropzone";
 import { Input } from "./arc/input/input";
 import { Skeleton } from "./arc/skeleton/skeleton";
 import { ToastStack, ToastStackProvider, useToastStack } from "./arc/toast-stack/toast-stack";
+import { DriveSyncControls } from "./drive-sync-controls";
 import { useWorkspaces } from "./use-workspaces";
 import type { Workspace } from "./use-workspaces";
 import { BACKUP_FILE_LIMIT, MESSAGE, MOVE_REQUEST_KEY, NAME_LIMIT } from "../extension/workspace-model.js";
@@ -378,7 +379,7 @@ function Panel() {
         disabled={busy} label="Importar copia" dropLabel="Soltá la copia"
         description="Los espacios de la copia se agregan a tu lista."
         note={`JSON de hasta ${BACKUP_LIMIT_MB} MB`} onUpload={importBackup} />
-    </div> }]} />
+    </div> }, { title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> }]} />
 
     {dialog?.selection.type === "move" &&
       <MovePicker key={dialog.version} open={dialog.open} busy={busy} onDismiss={closeDialog} restoreFocus={restoreFocus}

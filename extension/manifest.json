@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Next Desk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Guardá tus pestañas por proyecto y abrí cada espacio en su propia ventana.",
   "minimum_chrome_version": "116",
   "incognito": "not_allowed",
