@@ -289,6 +289,18 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
     assert.equal(moved.offered, moved.expected);
     assert.equal(moved.error, undefined);
     assert.equal(moved.actual, moved.expected);
+
+    await panel.setViewportSize({ width: 280, height: 600 });
+    await panel.getByRole("button", { name: "Acciones para Trabajo" }).click();
+    await panel.getByRole("menuitem", { name: "Renombrar" }).click();
+    const longName = "PlanificaciónYDocumentaciónDeUnaSemanaCompletaDeInvestigaciónYDesarrollo";
+    await panel.getByLabel("Nombre").fill(longName);
+    await panel.getByRole("button", { name: "Guardar nombre" }).click();
+    const open = panel.getByRole("button", { name: new RegExp(`Abrir ${longName}`) });
+    await open.waitFor();
+    assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const menu = panel.getByRole("button", { name: `Acciones para ${longName}` });
+    assert.equal(await menu.evaluate((trigger) => getComputedStyle(trigger).borderTopColor), "rgba(0, 0, 0, 0)");
   } finally {
     await context?.close();
     website.closeAllConnections();

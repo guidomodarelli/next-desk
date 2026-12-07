@@ -87,8 +87,8 @@ function WorkspaceRow({ workspace, hasCurrent, busy, onOpen, onMove, onEdit }: {
     { label: "Eliminar espacio", onSelect: () => onEdit("remove"), destructive: true, separatorBefore: true, disabled: busy },
   ];
 
-  return <div className="workspace-row" data-current={workspace.current}>
-    <Button className="workspace-open" variant="ghost" disabled={busy} onClick={onOpen}
+  return <div className="workspace-row">
+    <Button className="workspace-open" variant="ghost" fluidLabel disabled={busy} onClick={onOpen}
       aria-label={`Abrir ${workspace.name}, ${state}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
       <span className="workspace-copy">
         <strong className="workspace-name">{workspace.name}</strong>
@@ -178,7 +178,7 @@ function MovePicker({ open, busy, destinations, error, onDismiss, onSelect, rest
       {error && <Alert tone="danger" title={error} />}
       {destinations.length ? <ul className="workspace-list move-list">
         {destinations.map((workspace) => <li key={workspace.id}>
-          <Button variant="ghost" className="move-destination" disabled={busy} onClick={() => onSelect(workspace)}>
+          <Button variant="ghost" className="move-destination" fluidLabel disabled={busy} onClick={() => onSelect(workspace)}>
             {workspace.name}
           </Button>
         </li>)}

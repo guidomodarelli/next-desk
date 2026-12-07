@@ -53,13 +53,7 @@ body {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.workspace-row .workspace-open { padding-inline-end: var(--space-7); }
-.workspace-arrow {
-  position: absolute;
-  inset-inline-start: calc(100% + var(--space-2));
-  color: var(--text-muted);
-}
-.workspace-row[data-current="true"] .workspace-open { background: var(--accent-subtle); }
+.workspace-arrow { color: var(--text-muted); }
 .workspace-copy {
   display: grid;
   min-inline-size: 0;
