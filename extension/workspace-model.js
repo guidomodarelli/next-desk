@@ -9,6 +9,8 @@ export const BACKUP_FILE_LIMIT = 5 * 1024 * 1024;
 export const NEW_TAB = "chrome://newtab/";
 export const MESSAGE = Object.freeze({
   LIST: "list",
+  CATALOG: "catalog",
+  UPDATE_CATALOG: "update-catalog",
   CREATE: "create",
   OPEN: "open",
   RENAME: "rename",
