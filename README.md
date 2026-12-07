@@ -46,7 +46,7 @@ pnpm exec playwright install chromium
 pnpm test
 ```
 
-La compilación deja los archivos del panel en `extension/assets`. La prueba carga la extensión en un perfil temporal y comprueba la creación, la navegación por teclado, el enfoque de espacios, el traslado de pestañas, el respaldo y la revinculación de ventanas tras reiniciar.
+La compilación deja los archivos del panel en `extension/assets`. En cada PR, la CI ejecuta tipos, compilación y pruebas. Chromium mide Inter, alturas, padding, radio y jerarquía en el panel real. El grafo del bundle detecta imports de primitivas de interfaz fuera de los componentes compartidos. La prueba carga la extensión en un perfil temporal y comprueba la creación, la navegación por teclado, el enfoque de espacios, el traslado de pestañas, el respaldo y la revinculación de ventanas tras reiniciar.
 
 ## Referencias de la decisión
 
