@@ -210,7 +210,7 @@ body {
 }
 
 .workspace-group-title > .workspace-section-name[data-slot="button"] {
-  padding-inline: 0;
+  padding-inline: var(--space-2);
   color: var(--foreground);
   font-weight: 650;
   text-align: start;
