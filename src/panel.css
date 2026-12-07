@@ -52,7 +52,7 @@ body {
 }
 .workspace-list .workspace-row > .workspace-open:is(:hover, :active) { background: transparent; }
 @media (hover: hover) and (pointer: fine) {
-  .workspace-row:hover { background: var(--surface-muted); }
+  .workspace-row:hover { border-radius: var(--reui-radius-md); background: var(--surface-muted); }
   .workspace-row:hover .workspace-open:not(:disabled) { color: var(--foreground); }
 }
 .workspace-row .workspace-open,
