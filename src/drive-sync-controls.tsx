@@ -91,6 +91,8 @@ export function DriveSyncControls({ request }: { request: Request }) {
     {status?.configured && <>
       {status.enabled ? <p>{status.account || "Cuenta de Google conectada"}</p> :
         <p>Sincronizá los nombres de tus espacios y las URLs de sus pestañas con tu cuenta de Google. Tus cambios también se guardan en este equipo.</p>}
+      <p className="drive-sync-note"><a href="https://guidomodarelli.github.io/next-desk/privacidad/"
+        target="_blank" rel="noopener noreferrer">Política de privacidad</a></p>
       {status.enabled && status.lastSyncedAt && <p className="drive-sync-note">
         Última sincronización {DATE_FORMAT.format(status.lastSyncedAt)}
       </p>}

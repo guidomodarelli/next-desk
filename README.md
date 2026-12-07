@@ -2,6 +2,8 @@
 
 Extensión local para Chrome de escritorio. Cada espacio tiene su propia ventana. El panel lateral permite recuperar un espacio cerrado o enfocar su ventana si ya está abierta.
 
+[Sitio de Next Desk](https://guidomodarelli.github.io/next-desk/) · [Privacidad](https://guidomodarelli.github.io/next-desk/privacidad/) · [Términos](https://guidomodarelli.github.io/next-desk/terminos/)
+
 ## Instalar
 
 1. Abrí `chrome://extensions` en Chrome 116 o posterior.

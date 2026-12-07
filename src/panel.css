@@ -90,3 +90,5 @@ body {
 .drive-sync p { margin: 0; }
 .drive-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .drive-sync-note { color: var(--text-secondary); }
+
+.drive-sync-note a { color: var(--accent); text-underline-offset: .2em; }
