@@ -1,5 +1,6 @@
 import { STORAGE_KEY, WorkspaceError } from "../workspace-model.js";
 import { DriveRequestError, isExpiredToken, openGoogleDrive } from "./client.js";
+import { createLocalChangeSchedule } from "./local-changes.js";
 import {
   DRIVE_SYNC_SCOPE, DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState, reconcileWorkspaces,
 } from "./model.js";
@@ -53,6 +54,22 @@ function syncErrorMessage(error) {
 export function installDriveSync({ transact, getOpenWorkspaceIds }) {
   let operation;
   const deviceCache = new Map();
+  let enabled;
+  const localChanges = createLocalChangeSchedule({
+    isRunning: () => Boolean(operation),
+    synchronize: () => void run().catch(() => {
+      // The periodic alarm retries; run() already kept the actionable error.
+    }),
+  });
+
+  async function requestLocalChange() {
+    if (!isConfigured()) return;
+    if (enabled === undefined) {
+      const state = await getState();
+      enabled ??= state.enabled;
+    }
+    if (enabled) localChanges.request();
+  }
   async function status() {
     const configured = isConfigured();
     const state = await getState();
@@ -81,7 +98,11 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
   async function synchronize(interactive) {
     if (!isConfigured()) throw new WorkspaceError("Esta instalación todavía no tiene un cliente de Google configurado.");
     const initial = await getState();
-    if (!interactive && !initial.enabled) return;
+    if (!interactive && !initial.enabled) {
+      enabled = false;
+      localChanges.snapshotTaken();
+      return;
+    }
 
     const { drive, account } = await getDriveSession(interactive);
     if (initial.account && initial.account.id !== account.id) {
@@ -90,6 +111,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
 
     if (interactive) {
       await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: { ...initial, account, enabled: true } });
+      enabled = true;
       await chrome.alarms.create(SYNC_ALARM, { periodInMinutes: SYNC_INTERVAL_MINUTES });
     }
 
@@ -111,6 +133,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
     ]);
 
     const reconciled = await transact(async () => {
+      localChanges.snapshotTaken();
       const state = await getState();
       const { [STORAGE_KEY]: workspaces = [] } = await chrome.storage.local.get(STORAGE_KEY);
       const openIds = await getOpenWorkspaceIds();
@@ -156,6 +179,9 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
         await chrome.storage.session.set({ [DRIVE_SYNC_STATUS]: RUNNING_STATUS });
         return await synchronize(interactive);
       } catch (error) {
+        // A failure before reading local state leaves edits stored in Chrome.
+        // Let the periodic alarm retry instead of spinning a debounce loop.
+        localChanges.snapshotTaken();
         message = syncErrorMessage(error);
         if (!(error instanceof WorkspaceError)) {
           console.error("Drive sync failed", {
@@ -169,6 +195,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
           await chrome.storage.session.set({ [DRIVE_SYNC_STATUS]: { busy: false, message } });
         } finally {
           operation = undefined;
+          localChanges.operationFinished();
         }
       }
     })();
@@ -185,6 +212,8 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
       // Pause writes before clearing the OAuth cache since a provider failure
       // should never leave cloud sync active against the user's intent.
       await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: { ...state, enabled: false } });
+      enabled = false;
+      localChanges.snapshotTaken();
       if (isConfigured()) {
         await chrome.alarms.clear(SYNC_ALARM);
         await chrome.identity.clearAllCachedAuthTokens();
@@ -217,5 +246,5 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
     chrome.runtime.onInstalled.addListener(restoreAlarm);
   }
 
-  return { status, connect: () => run(true), sync: () => run(), disconnect };
+  return { status, connect: () => run(true), sync: () => run(), disconnect, requestLocalChange };
 }

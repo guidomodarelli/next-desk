@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { openGoogleDrive } from "../extension/drive-sync/client.js";
+import { createLocalChangeSchedule } from "../extension/drive-sync/local-changes.js";
 import { newSyncState, readSyncDocument, reconcileWorkspaces, SYNC_FORMAT_VERSION } from "../extension/drive-sync/model.js";
 
 const WORKSPACE_ID = "project";
@@ -149,4 +150,43 @@ test("uses the private Drive folder and reconciles a retried upload over HTTP", 
     endpoint.closeAllConnections();
     await new Promise((resolve) => endpoint.close(resolve));
   }
+});
+
+test("coalesces local changes and schedules another run only for edits after reading the snapshot", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const debounce = 2500;
+  const half = debounce / 2;
+  let running = false;
+  let uploads = 0;
+  const schedule = createLocalChangeSchedule({
+    isRunning: () => running,
+    synchronize: () => { uploads += 1; running = true; },
+    delayMs: debounce,
+  });
+
+  schedule.request();
+  context.mock.timers.tick(half);
+  schedule.request();
+  context.mock.timers.tick(half);
+  assert.equal(uploads, 0);
+  context.mock.timers.tick(half);
+  assert.equal(uploads, 1);
+
+  schedule.request();
+  schedule.snapshotTaken();
+  running = false;
+  schedule.operationFinished();
+  context.mock.timers.tick(debounce);
+  assert.equal(uploads, 1);
+
+  schedule.request();
+  context.mock.timers.tick(debounce);
+  schedule.snapshotTaken();
+  schedule.request();
+  context.mock.timers.tick(debounce);
+  assert.equal(uploads, 2);
+  running = false;
+  schedule.operationFinished();
+  context.mock.timers.tick(debounce);
+  assert.equal(uploads, 3);
 });

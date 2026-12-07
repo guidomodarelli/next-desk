@@ -40,5 +40,5 @@ La carpeta resultante es `dist/next-desk-drive/`. Podés cargarla descomprimida 
 
 - Cada instalación escribe un archivo propio en la carpeta privada de Next Desk en Drive. Los cambios simultáneos en un espacio conservan una copia con el sufijo «(conflicto)».
 - Un cambio remoto espera si la ventana de ese espacio está abierta en este equipo. Las pestañas activas y los formularios siguen en su ventana.
-- **Sincronizar ahora** aplica los cambios de inmediato. Chrome programa una actualización aproximadamente cada dos minutos mientras está abierto.
+- Al crear, renombrar o eliminar un espacio, o al abrir, cerrar, mover, reordenar o cambiar la URL de una pestaña, Next Desk sincroniza después de una pausa breve. El intervalo de unos dos minutos detecta cambios de otros equipos y vuelve a intentar cuando la conexión falla. También podés usar **Sincronizar ahora**.
 - **Desconectar** detiene las escrituras y conserva tanto los espacios locales como los datos en Drive. La exportación JSON sigue disponible para un respaldo fuera de esta cuenta.
