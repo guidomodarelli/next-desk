@@ -26,6 +26,12 @@ async function getWorkspaces() {
   return (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] ?? [];
 }
 
+/** Saves a local workspace edit and queues a Drive sync when connected. */
+async function saveLocalWorkspaces(workspaces) {
+  await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+  void driveSync.requestLocalChange().catch(() => console.error("Could not queue Drive sync for a local workspace change"));
+}
+
 async function getBindings() {
   return (await chrome.storage.session.get(BINDINGS_KEY))[BINDINGS_KEY] ?? {};
 }
@@ -75,7 +81,7 @@ async function persistWindow(windowId) {
   if (!workspace || JSON.stringify(workspace.snapshot) === JSON.stringify(snapshot)) return;
 
   workspace.snapshot = snapshot;
-  await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+  await saveLocalWorkspaces(workspaces);
 }
 
 async function restoreGroups(windowId, snapshot, openedTabs) {
@@ -159,14 +165,14 @@ async function createWorkspace(message, workspaces, bindings) {
       throw new WorkspaceError("Esta ventana ya pertenece a un espacio.");
     }
     workspace.snapshot = await snapshotWindow(window.id);
-    await chrome.storage.local.set({ [STORAGE_KEY]: [...workspaces, workspace] });
+    await saveLocalWorkspaces([...workspaces, workspace]);
     await bindWindow(workspace.id, window.id);
     await recordRecentWorkspace(workspace.id);
     await persistWindow(window.id);
     return {};
   }
 
-  await chrome.storage.local.set({ [STORAGE_KEY]: [...workspaces, workspace] });
+  await saveLocalWorkspaces([...workspaces, workspace]);
   try {
     return await openWorkspace(workspace);
   } catch {
@@ -242,7 +248,7 @@ async function linkWindow(workspace, windowId, workspaces, bindings, { focused =
   }
 
   workspace.snapshot = await snapshotWindow(window.id);
-  await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+  await saveLocalWorkspaces(workspaces);
   await bindWindow(workspace.id, window.id);
   await persistWindow(window.id);
   if (focused) {
@@ -331,7 +337,7 @@ async function dispatch(message) {
         throw new WorkspaceError("Elegí una copia de hasta 5 MB.");
       }
       const imported = readBackup(message.content);
-      await chrome.storage.local.set({ [STORAGE_KEY]: [...workspaces, ...imported] });
+      await saveLocalWorkspaces([...workspaces, ...imported]);
       return { count: imported.length };
     }
   }
@@ -362,10 +368,10 @@ async function dispatch(message) {
     }
     case MESSAGE.RENAME:
       workspace.name = workspaceName(message.name);
-      await chrome.storage.local.set({ [STORAGE_KEY]: workspaces });
+      await saveLocalWorkspaces(workspaces);
       return {};
     case MESSAGE.REMOVE:
-      await chrome.storage.local.set({ [STORAGE_KEY]: workspaces.filter((item) => item.id !== workspace.id) });
+      await saveLocalWorkspaces(workspaces.filter((item) => item.id !== workspace.id));
       if (bindings[workspace.id] !== undefined) await releaseWindow(bindings[workspace.id]);
       const recent = await getRecentWorkspaces();
       if (recent.includes(workspace.id)) {
