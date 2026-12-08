@@ -15,7 +15,7 @@ export function Accordion({ items, defaultOpen = 0, endBorder = true }: Accordio
     {items.map(({ id, title, content }) => <Primitive.Item key={id} value={id} className={styles.item}>
       <Primitive.Header className={styles.heading}>
         <Primitive.Trigger className={styles.trigger}>
-          {title}<ChevronDown size={15} aria-hidden="true" />
+          {title}<ChevronDown size={16} aria-hidden="true" />
         </Primitive.Trigger>
       </Primitive.Header>
       <Primitive.Content className={styles.content}><div className={styles.body}>{content}</div></Primitive.Content>

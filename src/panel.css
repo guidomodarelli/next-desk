@@ -43,12 +43,13 @@ body {
   list-style: none;
 }
 .workspace-list li { min-inline-size: 0; }
+.workspace-draft { padding: .125rem var(--space-2); }
 .workspace-list li + li { border-block-start: 1px solid var(--border-subtle); }
 .workspace-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  padding-block: var(--space-2);
+  align-items: center;
+  padding-block: .125rem;
 }
 .workspace-list .workspace-row > .workspace-open:is(:hover, :active) { background: transparent; }
 @media (hover: hover) and (pointer: fine) {
@@ -66,6 +67,7 @@ body {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.workspace-row .workspace-open { padding: var(--space-1) var(--space-2); }
 .workspace-copy {
   display: grid;
   inline-size: 100%;
@@ -74,20 +76,19 @@ body {
 }
 .workspace-row-heading {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: first baseline;
-  min-block-size: 1.5rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
   gap: var(--space-2);
 }
-.workspace-row-heading .workspace-status {
-  background: transparent;
-  padding-inline: 0;
-}
+.workspace-status[data-tone="neutral"] { background: color-mix(in oklab, var(--foreground) 10%, transparent); }
+.workspace-status[data-tone="success"] { background: var(--accent-subtle); }
+.workspace-status[data-tone="info"] { background: color-mix(in oklab, var(--info) 12%, var(--background)); }
 .workspace-name {
   max-inline-size: 100%;
+  overflow: hidden;
   font-weight: 500;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .dialog-actions {
   display: flex;
@@ -96,8 +97,12 @@ body {
   flex-wrap: wrap;
 }
 .workspace-meta {
-  font-size: var(--text-xs);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 .move-list { margin-block-end: var(--space-4); }
 .workspace-dialog { max-inline-size: calc(100vw - 1.5rem); }
@@ -108,10 +113,10 @@ body {
 .dialog-actions { justify-content: flex-end; }
 .backup-actions > button { justify-self: start; }
 
-.drive-sync { display: grid; gap: var(--space-3); }
+.drive-sync { display: grid; gap: var(--space-3); font-size: var(--text-sm); }
 .drive-sync p { margin: 0; }
 .drive-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.drive-sync-note { color: var(--text-secondary); }
+.drive-sync-note { color: var(--text-secondary); font-size: var(--text-xs); }
 
 .drive-sync-note a { color: var(--accent-text); text-underline-offset: .2em; }
 

@@ -73,10 +73,11 @@ function saveBackup(backup: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
 }
 
-function WorkspaceRow({ match, organization, editing, hasCurrent, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit }: {
+function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit }: {
   match: WorkspaceMatch;
   organization: { label: string; onSelect: () => void; disabled?: boolean; icon?: React.ReactNode }[];
   editing: boolean;
+  canRename: boolean;
   hasCurrent: boolean;
   busy: boolean;
   onSaveName: (name: string) => Promise<void>;
@@ -98,7 +99,7 @@ function WorkspaceRow({ match, organization, editing, hasCurrent, busy, onSaveNa
   const items = [
     ...(!workspace.current ? [{ label: "Mover pestaña actual aquí", icon: <PanelsTopLeft size={14} />, onSelect: onMove, disabled: busy }] : []),
     ...(!workspace.open && !hasCurrent ? [{ label: "Vincular esta ventana", icon: <Link2 size={14} />, onSelect: () => onEdit("link"), disabled: busy }] : []),
-    { label: "Renombrar", icon: <Pencil size={14} />, onSelect: () => onEdit("rename"), disabled: busy },
+    { label: "Renombrar", icon: <Pencil size={14} />, onSelect: () => onEdit("rename"), disabled: busy || !canRename },
     ...organization,
     { label: "Más detalles", icon: <Info size={14} />, onSelect: () => onEdit("details"), disabled: busy },
     { label: "Eliminar espacio", icon: <Trash2 size={14} />, onSelect: () => onEdit("remove"), destructive: true, separatorBefore: true, disabled: busy },
@@ -118,7 +119,7 @@ function WorkspaceRow({ match, organization, editing, hasCurrent, busy, onSaveNa
       <Button className="workspace-open" variant="ghost" fluidLabel disabled={busy}
         onPointerDown={clearSingleClick} onClick={nameWasClicked}
         onDoubleClick={(event) => {
-          if (event.target instanceof Element && event.target.closest("[data-workspace-name]")) {
+          if (canRename && event.target instanceof Element && event.target.closest("[data-workspace-name]")) {
             clearSingleClick();
             onEdit("rename");
           }
@@ -127,27 +128,31 @@ function WorkspaceRow({ match, organization, editing, hasCurrent, busy, onSaveNa
           const renameShortcut = IS_MAC ? event.metaKey && event.key === "Enter" : event.key === "F2";
           if (!renameShortcut) return;
           event.preventDefault();
+          if (!canRename) return;
           clearSingleClick();
           onEdit("rename");
         }}
-        aria-keyshortcuts={IS_MAC ? "Meta+Enter" : "F2"}
+        aria-keyshortcuts={canRename ? (IS_MAC ? "Meta+Enter" : "F2") : undefined}
         aria-label={`Abrir ${workspace.name}, ${state}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
         <span className="workspace-copy">
           <span className="workspace-row-heading">
-            <strong className="workspace-name" data-workspace-name title="Doble clic para renombrar">
+            <strong className="workspace-name" data-workspace-name title={`${workspace.name} · Doble clic para renombrar`}>
               <Highlight parts={match.name} />
             </strong>
+            <span className="workspace-meta" title={tabCount} aria-hidden="true">
+              <PanelsTopLeft size={12} />
+              {workspace.tabCount}
+            </span>
             <Badge className="workspace-status" size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>
               {state}
             </Badge>
           </span>
-          <span className="workspace-meta">{tabCount}</span>
           {match.domains.length > 0 && <span className="workspace-domains">
             {match.domains.map((parts) => <span key={parts.map((part) => part.text).join("")}><Highlight parts={parts} /></span>)}
           </span>}
         </span>
       </Button>}
-    <DropdownMenu label="Acciones" accessibleLabel={`Acciones para ${workspace.name}`} iconOnly variant="ghost"
+    <DropdownMenu label="Acciones" accessibleLabel={`Acciones para ${workspace.name}`} iconOnly variant="ghost" tooltipSide="left"
       icon={<Ellipsis size={16} />} items={items} onCloseAutoFocus={(event) => {
         if (document.querySelector('[role="dialog"][data-state="open"]')) event.preventDefault();
       }} />
@@ -280,6 +285,7 @@ function Panel() {
   const { workspaces, catalog, loading, listError, refresh, request } = useWorkspaces();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchReset, setSearchReset] = useState(0);
+  const [workspaceDraft, setWorkspaceDraft] = useState<{ name: string; capture: boolean } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsTitle = useRef<HTMLHeadingElement>(null);
@@ -294,16 +300,23 @@ function Panel() {
   const [dialogError, setDialogError] = useState("");
   const returnFocus = useRef<HTMLElement | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
-  const workspaceFocus = useRef<string | null>(null);
+  const workspaceFocus = useRef<{ workspaceId?: string } | null>(null);
   const hasCurrent = workspaces.some((workspace) => workspace.current);
+  const editingWorkspace = Boolean(editingId || workspaceDraft);
 
   useLayoutEffect(() => {
-    if (editingId || !workspaceFocus.current) return;
-    const row = document.getElementById(workspaceFocus.current)?.querySelector<HTMLButtonElement>(".workspace-open");
-    const search = document.querySelector<HTMLInputElement>('input[aria-keyshortcuts="/"]');
+    if (editingId || workspaceDraft || !workspaceFocus.current) return;
+    const { workspaceId } = workspaceFocus.current;
+    if (!workspaceId && busy) return;
     workspaceFocus.current = null;
+    if (!workspaceId) {
+      newButton.current?.focus();
+      return;
+    }
+    const row = document.getElementById(workspaceId)?.querySelector<HTMLButtonElement>(".workspace-open");
+    const search = document.querySelector<HTMLInputElement>('input[aria-keyshortcuts="/"]');
     (row ?? search ?? newButton.current)?.focus();
-  }, [editingId]);
+  }, [editingId, workspaceDraft, busy]);
 
   const closeDialog = () => setDialog((current) => current && { ...current, open: false });
   const restoreFocus = (event: Event) => {
@@ -398,13 +411,32 @@ function Panel() {
       { inDialog: true, afterSuccess: closeDialog });
   }
 
-  function createWorkspace(capture: boolean) {
-    return perform(() => request<{ id: string }>(MESSAGE.CREATE, { capture }), () => undefined, {
-      afterSuccess: ({ id }) => {
+  function startWorkspaceDraft(capture: boolean) {
+    return perform(() => request<{ name: string }>(MESSAGE.NEXT_WORKSPACE_NAME), () => undefined, {
+      afterSuccess: ({ name }) => {
         setSearchReset((value) => value + 1);
-        setEditingId(id);
+        setEditingId(null);
+        setWorkspaceDraft({ name, capture });
       },
     });
+  }
+
+  async function saveWorkspaceDraft(name: string) {
+    if (!workspaceDraft) return;
+    const usesSuggestion = name === workspaceDraft.name;
+    const { id } = await request<{ id: string }>(MESSAGE.CREATE, {
+      capture: workspaceDraft.capture,
+      name: usesSuggestion ? undefined : name,
+      suggestedName: usesSuggestion ? workspaceDraft.name : undefined,
+    });
+    workspaceFocus.current = { workspaceId: id };
+    setSearchReset((value) => value + 1);
+    await refresh();
+  }
+
+  function closeWorkspaceDraft() {
+    workspaceFocus.current ??= {};
+    setWorkspaceDraft(null);
   }
 
   async function saveWorkspaceName(id: string, name: string) {
@@ -413,7 +445,7 @@ function Panel() {
   }
 
   function stopEditing(id: string) {
-    workspaceFocus.current = id;
+    workspaceFocus.current = { workspaceId: id };
     setEditingId(null);
   }
 
@@ -455,11 +487,11 @@ function Panel() {
     <div className="panel-content" hidden={settingsOpen}>
       <header className="workspace-create-actions">
         {!hasCurrent && !loading ? <SplitButton actionRef={newButton} label="Nuevo espacio"
-          menuLabel="Opciones de Nuevo espacio" disabled={busy} icon={<Plus size={16} />}
-          onClick={() => void createWorkspace(false)}
+          menuLabel="Opciones de Nuevo espacio" disabled={busy || editingWorkspace} icon={<Plus size={16} />}
+          onClick={() => void startWorkspaceDraft(false)}
           actions={[{ label: "Crear con esta ventana", icon: <PanelsTopLeft size={15} />,
-            onSelect: () => void createWorkspace(true) }]} /> : <Button ref={newButton} className="new-workspace" disabled={loading || busy}
-          onClick={() => void createWorkspace(false)}>
+            onSelect: () => void startWorkspaceDraft(true) }]} /> : <Button ref={newButton} className="new-workspace" disabled={loading || busy || editingWorkspace}
+          onClick={() => void startWorkspaceDraft(false)}>
           <Plus size={16} aria-hidden="true" /> Nuevo espacio
         </Button>}
         <Tooltip content="Ajustes" side="left">
@@ -475,12 +507,14 @@ function Panel() {
     </Alert>}
 
     <WorkspaceBrowser workspaces={workspaces} catalog={catalog} loading={loading} listError={listError} busy={busy}
+      workspaceDraft={workspaceDraft && <InlineNameEditor label="Nombre del espacio" initialName={workspaceDraft.name}
+        cancelLabel="Cancelar creación" onSave={saveWorkspaceDraft} onClose={closeWorkspaceDraft} />}
       editingId={editingId} searchReset={searchReset} openWorkspace={(workspace) => void workspaceAction("open", workspace)}
       changeCatalog={changeCatalog} organize={(command, message) => void perform(() => changeCatalog(command), () => message)}
       renderRow={(match, organization) => {
         const { workspace } = match;
         return <WorkspaceRow match={match} organization={organization}
-          editing={editingId === workspace.id} hasCurrent={hasCurrent} busy={busy}
+          editing={editingId === workspace.id} canRename={!editingWorkspace} hasCurrent={hasCurrent} busy={busy}
           onSaveName={(name) => saveWorkspaceName(workspace.id, name)} onStopEditing={() => stopEditing(workspace.id)}
           onOpen={() => {
             returnFocus.current = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>(".workspace-open") ?? null;
@@ -506,16 +540,16 @@ function Panel() {
     </div>
     {settingsOpen && <section className="panel-content" aria-labelledby="settings-title">
       <header className="settings-heading">
-        <Button className="settings-back" variant="ghost" aria-label="Volver a los espacios" onClick={() => showSettings(false)}>
-          <ArrowLeft size={16} aria-hidden="true" /> Volver
+        <Button className="settings-back" variant="ghost" size="sm" aria-label="Volver a los espacios" onClick={() => showSettings(false)}>
+          <ArrowLeft size={14} aria-hidden="true" /> Volver
         </Button>
         <h1 id="settings-title" ref={settingsTitle} tabIndex={-1}>Ajustes</h1>
       </header>
     <Accordion defaultOpen={-1} endBorder={false} items={[{ id: "backup", title: "Copia de seguridad", content: <div className="backup-actions">
-      <Button variant="secondary" disabled={busy} onClick={() => void perform(async () => {
+      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void perform(async () => {
         saveBackup(await request(MESSAGE.EXPORT));
       }, () => "Copia preparada para descargar.")}>
-        <ArrowDownToLine aria-hidden="true" /> Exportar
+        <ArrowDownToLine size={14} aria-hidden="true" /> Exportar
       </Button>
       <FileDropzone accept=".json,application/json" maxSize={BACKUP_FILE_LIMIT}
         disabled={busy} label="Importar copia" dropLabel="Soltá la copia"

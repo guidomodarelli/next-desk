@@ -15,7 +15,7 @@ La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **R
 
 ## Usar
 
-- Elegí **Nuevo espacio** para crear «Espacio 1», «Espacio 2» y así sucesivamente. El nombre queda listo para editar en la fila. Enter guarda y Escape conserva el nombre sugerido. La flecha de **Nuevo espacio** abre el menú para **Crear con esta ventana** e incorporar las pestañas actuales. Si la ventana ya pertenece a un espacio, **Nuevo espacio** crea uno vacío directamente.
+- Elegí **Nuevo espacio** para crear «Espacio 1», «Espacio 2» y así sucesivamente. El nombre sugerido queda seleccionado en la fila. Enter guarda el espacio, y la X o Escape cancelan la creación. Elegí el espacio guardado cuando quieras abrir su ventana. La flecha de **Nuevo espacio** abre el menú para **Crear con esta ventana** e incorporar las pestañas actuales. Si la ventana ya pertenece a un espacio, **Nuevo espacio** crea uno vacío directamente.
 - Cada ventana de un espacio muestra su nombre en la primera pestaña no fijada. Las pestañas web que decidiste fijar siguen delante. Next Desk recupera la pestaña identificadora si la cerrás, la movés, la fijás o navegás a otro sitio desde ella.
 - Seleccioná un espacio en el panel para enfocarlo. Si está cerrado, se abre una ventana con sus páginas, orden, pestañas fijadas, grupos y pestaña activa.
 - Un clic en el nombre abre el espacio. Doble clic edita en la fila. También podés abrir con Enter y editar con ⌘ + Enter en macOS o F2 en Windows y Linux.
