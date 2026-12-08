@@ -54,6 +54,7 @@ interface WorkspaceBrowserProps {
   listError: string;
   busy: boolean;
   editingId: string | null;
+  workspaceDraft?: ReactNode;
   searchReset: number;
   openWorkspace: (workspace: Workspace) => void;
   changeCatalog: (command: Command) => Promise<void>;
@@ -80,7 +81,7 @@ function isEditableTarget(target: EventTarget | null) {
 }
 
 export function WorkspaceBrowser({
-  workspaces, catalog, loading, listError, busy, editingId, searchReset,
+  workspaces, catalog, loading, listError, busy, editingId, workspaceDraft, searchReset,
   openWorkspace, changeCatalog, organize, renderRow,
 }: WorkspaceBrowserProps) {
   const [query, setQuery] = useState("");
@@ -127,7 +128,7 @@ export function WorkspaceBrowser({
   const matches = useMemo(() => searchWorkspaces(index, query, filter), [index, query, filter]);
   const searching = query.trim().length > 0;
   const filtering = searching || filter !== "all";
-  const draggingEnabled = !filtering && !busy && !loading && !editingId && !sectionEditor;
+  const draggingEnabled = !filtering && !busy && !loading && !editingId && !workspaceDraft && !sectionEditor;
   useWorkspaceDrag(draggingEnabled, organize);
   const groups = [
     { id: GENERAL_SECTION, name: "General" },
@@ -168,6 +169,7 @@ export function WorkspaceBrowser({
   }
 
   function startSectionEdit(section: Section, fromName = false) {
+    if (editingId || workspaceDraft) return;
     sectionFocus.current = { id: section.id, fromName };
     setSectionEditor(section);
   }
@@ -176,7 +178,8 @@ export function WorkspaceBrowser({
     const entries = sortWorkspaceMatches(grouped.get(section.id) ?? [], catalog, section.id, searching);
     const custom = section.id !== GENERAL_SECTION && section.id !== INACTIVE_SECTION;
     const editingSection = sectionEditor && sectionEditor !== "new" && sectionEditor.id === section.id;
-    if (!entries.length && !editingSection && filtering) return null;
+    const showDraft = section.id === GENERAL_SECTION && Boolean(workspaceDraft);
+    if (!entries.length && !editingSection && !showDraft && filtering) return null;
     if (section.id === INACTIVE_SECTION && !entries.length) return null;
 
     const sort = catalog.sorts[section.id] ?? CATALOG_SORT.MANUAL;
@@ -191,7 +194,7 @@ export function WorkspaceBrowser({
       actions.push({
         label: "Renombrar sección", icon: <Pencil size={14} />,
         onSelect: () => startSectionEdit(section),
-        disabled: busy,
+        disabled: busy || Boolean(editingId || workspaceDraft),
       });
       const position = catalog.sections.findIndex((item) => item.id === section.id);
       for (const [offset, label, edge] of [[-1, "Mover sección arriba", "before"], [1, "Mover sección abajo", "after"]] as const) {
@@ -208,7 +211,8 @@ export function WorkspaceBrowser({
       });
     }
 
-    const list = entries.length ? <ul className="workspace-list">
+    const list = entries.length || showDraft ? <ul className="workspace-list">
+      {showDraft && <li className="workspace-draft">{workspaceDraft}</li>}
       {entries.map((match, index) => {
         const assigned = catalog.placements[match.workspace.id] ?? GENERAL_SECTION;
         const rowActions: RowAction[] = groups.filter((group) => group.id !== INACTIVE_SECTION && group.id !== assigned)
@@ -267,7 +271,7 @@ export function WorkspaceBrowser({
     <div className="workspace-group-heading">
       <h1 id="workspaces-heading">Tus espacios</h1>
       <Tooltip content="Nueva sección" side="left">
-        <Button ref={newSectionButton} size="icon" variant="ghost" disabled={busy}
+        <Button ref={newSectionButton} size="icon" variant="ghost" disabled={busy || Boolean(editingId || workspaceDraft)}
           type="button" aria-label="Nueva sección" onClick={() => {
             sectionFocus.current = "new";
             setQuery("");
@@ -295,10 +299,10 @@ export function WorkspaceBrowser({
       </p>
     </>}
     {loading ? <Skeleton label="Cargando espacios" lines={2} />
-      : workspaces.length === 0 && !listError && !catalog.sections.length && !filtering
+      : workspaces.length === 0 && !listError && !catalog.sections.length && !filtering && !workspaceDraft
         ? <EmptyState title="Todavía no hay espacios" description="Creá un espacio para volver a tus pestañas desde este panel."
           icon={<FolderOpen aria-hidden="true" />} />
-        : filtering && matches.length === 0 && !editing ? <EmptyState title="No hay coincidencias"
+        : filtering && matches.length === 0 && !editing && !workspaceDraft ? <EmptyState title="No hay coincidencias"
           description="Probá con otro nombre, otro dominio o cambiá el filtro."
           icon={<SearchX aria-hidden="true" />}
           action={<Button variant="secondary" onClick={() => { setQuery(""); setFilter("all"); search.current?.focus(); }}>

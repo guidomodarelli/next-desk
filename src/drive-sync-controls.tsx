@@ -108,12 +108,12 @@ export function DriveSyncControls({ request }: { request: Request }) {
       {error && <Alert tone="danger" title={error} />}
       <div className="drive-actions">
         {status.enabled ? <>
-          <Button variant="secondary" loading={action === MESSAGE.DRIVE_SYNC} disabled={status.busy && !action}
+          <Button variant="secondary" size="sm" loading={action === MESSAGE.DRIVE_SYNC} disabled={status.busy && !action}
             onClick={() => void run(MESSAGE.DRIVE_SYNC)}>Sincronizar ahora</Button>
-          {status.message && <Button variant="ghost" disabled={busy} onClick={() => void run(MESSAGE.DRIVE_CONNECT)}>Volver a conectar</Button>}
-          <Button variant="ghost" disabled={busy} onClick={() => void run(MESSAGE.DRIVE_DISCONNECT)}>Desconectar</Button>
-        </> : <Button variant="secondary" loading={action === MESSAGE.DRIVE_CONNECT} disabled={status.busy && !action}
-          onClick={() => void run(MESSAGE.DRIVE_CONNECT)}><Cloud aria-hidden="true" /> Conectar Google Drive</Button>}
+          {status.message && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(MESSAGE.DRIVE_CONNECT)}>Volver a conectar</Button>}
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(MESSAGE.DRIVE_DISCONNECT)}>Desconectar</Button>
+        </> : <Button variant="secondary" size="sm" loading={action === MESSAGE.DRIVE_CONNECT} disabled={status.busy && !action}
+          onClick={() => void run(MESSAGE.DRIVE_CONNECT)}><Cloud size={14} aria-hidden="true" /> Conectar Google Drive</Button>}
       </div>
     </>}
   </div>;

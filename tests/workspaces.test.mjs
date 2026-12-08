@@ -48,6 +48,10 @@ async function createNamedSpace(panel, name, capture = false) {
   await input.waitFor({ state: "hidden" });
 }
 
+async function openSavedSpace(panel, name) {
+  await panel.getByRole("button", { name: `Abrir ${name}, Guardado, 0 pestañas`, exact: true }).press("Enter");
+}
+
 test("creates, tracks, moves, closes, imports and restores spaces in Chromium", { timeout: 90_000 }, async () => {
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-"));
   const website = createServer((request, response) => {
@@ -149,10 +153,18 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
       return { sourceId, sameAId: sameA.id };
     }, origin);
 
+    await startNewSpace(panel, true);
+    await panel.getByRole("button", { name: "Cancelar creación" }).click();
+    await panel.getByRole("heading", { name: "Todavía no hay espacios" }).waitFor();
+    assert.equal(await panel.evaluate(async () => {
+      const { workspaceWindows } = await chrome.storage.session.get("workspaceWindows");
+      return Object.keys(workspaceWindows ?? {}).length;
+    }), 0);
     await createNamedSpace(panel, "Trabajo", true);
     await panel.getByRole("button", { name: /Abrir Trabajo, Esta ventana, 3 pestañas/ }).waitFor();
 
     await createNamedSpace(panel, "Personal");
+    await openSavedSpace(panel, "Personal");
     await panel.getByRole("button", { name: /Abrir Personal, Abierto/ }).waitFor();
 
     // A separate controller window can observe a source-window close without closing the panel.
@@ -306,6 +318,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     await panel.getByRole("button", { name: /Abrir Personal, Esta ventana, 1 pestaña/ }).waitFor();
 
     await createNamedSpace(panel, "Destino");
+    await openSavedSpace(panel, "Destino");
     await panel.getByRole("button", { name: /Abrir Destino, Abierto/ }).waitFor();
     await panel.evaluate((tabId) => chrome.tabs.update(tabId, { active: true }), testTab);
     await panel.getByLabel("Acciones para Destino").click();
@@ -431,6 +444,7 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
     await panel.goto(new URL("panel.html", worker.url()).href);
 
     await createNamedSpace(panel, "Trabajo");
+    await openSavedSpace(panel, "Trabajo");
     await panel.getByRole("button", { name: /Abrir Trabajo, Abierto, 0 pestañas/ }).waitFor();
 
     const workspacePage = await until(
@@ -512,6 +526,7 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
       anchor.windowId), false);
 
     await createNamedSpace(panel, "Solo encabezado");
+    await openSavedSpace(panel, "Solo encabezado");
     await panel.getByRole("button", { name: /Abrir Solo encabezado, Abierto, 0 pestañas/ }).waitFor();
     const emptyWindowId = await until(async () => {
       const emptyPage = await Promise.all(context.pages().filter((page) => page.url().includes("/workspace-tab.html#"))
@@ -580,12 +595,23 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await panel.keyboard.press("/");
     const search = panel.getByRole("searchbox", { name: "Buscar espacios" });
     assert.equal(await search.evaluate((input) => input === document.activeElement), true);
-    const sizes = await search.evaluate((input) => ({
-      field: getComputedStyle(input).fontSize,
-      label: getComputedStyle(input.labels[0]).fontSize,
-      heading: getComputedStyle(document.getElementById("workspaces-heading")).fontSize,
-    }));
-    assert.deepEqual(sizes, { field: "14px", label: "14px", heading: "18px" });
+    const sizes = await search.evaluate((input) => {
+      const field = getComputedStyle(input);
+      const label = getComputedStyle(input.labels[0]);
+      return { field: field.fontSize, label: label.fontSize, labelWeight: Number(label.fontWeight) };
+    });
+    const headingStyles = (node) => {
+      const style = getComputedStyle(node);
+      return { size: style.fontSize, weight: Number(style.fontWeight), margin: style.marginBlock };
+    };
+    const pageHeading = await panel.getByRole("heading", { name: "Tus espacios" }).evaluate(headingStyles);
+    const sectionHeading = await panel.getByRole("heading", { name: "General", exact: true }).evaluate(headingStyles);
+    assert.equal(sizes.field, "14px");
+    assert.equal(sizes.label, "12px");
+    assert.deepEqual(pageHeading, { size: "18px", weight: 600, margin: "0px" });
+    assert.equal(sectionHeading.size, "14px");
+    assert.equal(sectionHeading.margin, "0px");
+    assert.ok(sectionHeading.weight > sizes.labelWeight);
     await search.fill("planificacion");
     assert.equal(await panel.locator("mark").textContent(), "Planificación");
     for (const width of [320, 380, 768]) {
@@ -616,12 +642,22 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     }
     await panel.getByRole("heading", { name: "Tus espacios" }).hover();
     const creationOptions = panel.getByRole("button", { name: "Opciones de Nuevo espacio", exact: true });
-    const buttonTypography = await creationOptions.evaluate(async (button) => {
+    const primaryAction = panel.getByRole("button", { name: "Nuevo espacio", exact: true });
+    const buttonStyles = await primaryAction.evaluate(async (button) => {
       await document.fonts.ready;
-      return { family: getComputedStyle(button).fontFamily.split(",")[0], size: getComputedStyle(button).fontSize,
-        loaded: document.fonts.check('500 14px Inter') };
+      const style = getComputedStyle(button);
+      return {
+        family: style.fontFamily.split(",")[0],
+        size: style.fontSize,
+        lineHeight: style.lineHeight,
+        padding: style.paddingInline,
+        gap: style.columnGap,
+        loaded: document.fonts.check('500 14px Inter'),
+      };
     });
-    assert.deepEqual(buttonTypography, { family: "Inter", size: "14px", loaded: true });
+    assert.deepEqual(buttonStyles, {
+      family: "Inter", size: "14px", lineHeight: "21px", padding: "10px", gap: "6px", loaded: true,
+    });
     const splitRadius = await creationOptions.evaluate((trigger) => {
       const group = trigger.parentElement;
       const style = getComputedStyle(group);
@@ -632,7 +668,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
       probe.remove();
       return { actual: style.borderTopRightRadius, token: tokenRadius };
     });
-    assert.equal(splitRadius.actual, splitRadius.token);
+    assert.deepEqual(splitRadius, { actual: "10px", token: "10px" });
     await creationOptions.press("Enter");
     await panel.getByRole("menuitem", { name: "Crear con esta ventana" }).waitFor();
     await panel.keyboard.press("Escape");
@@ -642,6 +678,14 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     const back = await panel.getByRole("button", { name: "Volver a los espacios" }).boundingBox();
     const settingsTitle = await panel.getByRole("heading", { name: "Ajustes" }).boundingBox();
     assert.ok(back.y + back.height < settingsTitle.y, "Ajustes debe quedar debajo de Volver");
+    assert.equal(back.height, 28);
+    await panel.getByRole("button", { name: "Copia de seguridad" }).click();
+    const exportBackup = panel.getByRole("button", { name: "Exportar", exact: true });
+    const importBackup = panel.getByRole("button", { name: "Importar copia", exact: true });
+    const actionSize = (button) => ({ height: button.getBoundingClientRect().height, font: getComputedStyle(button).fontSize });
+    assert.deepEqual(await exportBackup.evaluate(actionSize), { height: 28, font: "12.8px" });
+    assert.deepEqual(await importBackup.evaluate(actionSize), { height: 28, font: "12.8px" });
+    assert.equal((await exportBackup.locator("svg").boundingBox()).width, 14);
     assert.equal(await search.isVisible(), false);
     await closeSettings(panel);
     assert.equal(await search.inputValue(), "planificacion");
@@ -663,14 +707,48 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await filter.click();
     await panel.getByRole("menuitemcheckbox", { name: "Todos", exact: true }).click();
 
+    const normalWindows = () => panel.evaluate(async () =>
+      (await chrome.windows.getAll({ windowTypes: ["normal"] })).map((window) => window.id).sort());
+    const beforeCreation = await normalWindows();
     await startNewSpace(panel);
     await field.waitFor();
     assert.equal(await field.inputValue(), "Espacio 1");
-    await field.press("Escape");
+    assert.deepEqual(await field.evaluate((input) => ({
+      focused: input === document.activeElement, start: input.selectionStart, end: input.selectionEnd,
+    })), { focused: true, start: 0, end: "Espacio 1".length });
+    assert.deepEqual(await normalWindows(), beforeCreation);
+    const saved = panel.getByRole("button", { name: "Abrir Espacio 1, Guardado, 0 pestañas", exact: true });
+    const storedWorkspaces = () => panel.evaluate(async () => (await chrome.storage.local.get("workspaces")).workspaces.length);
+    const beforeCancel = await storedWorkspaces();
+    await field.fill("Borrador que no se guarda");
+    await panel.getByRole("button", { name: "Acciones para Planificación" }).click();
+    assert.equal(await panel.getByRole("menuitem", { name: "Renombrar", exact: true }).getAttribute("aria-disabled"), "true");
+    await panel.keyboard.press("Escape");
+    await panel.getByRole("menu").waitFor({ state: "detached" });
+    assert.equal(await field.inputValue(), "Borrador que no se guarda");
+    await panel.getByRole("button", { name: "Cancelar creación" }).click();
+    await field.waitFor({ state: "detached" });
+    const create = panel.getByRole("button", { name: "Nuevo espacio", exact: true });
+    await until(() => create.evaluate((button) => document.activeElement === button),
+      "Cancelar la creación debe devolver el foco a Nuevo espacio");
+    assert.equal(await saved.count(), 0);
+    assert.equal(await storedWorkspaces(), beforeCancel);
+    assert.deepEqual(await normalWindows(), beforeCreation);
+    await startNewSpace(panel);
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "Espacio 1");
+    await field.press("Enter");
+    await saved.waitFor();
+    const staleDraft = await panel.evaluate(() =>
+      chrome.runtime.sendMessage({ type: "create", suggestedName: "Espacio 1", capture: false }));
+    assert.match(staleDraft.error, /Cambió el nombre sugerido/);
+    assert.equal(await storedWorkspaces(), beforeCancel + 1);
+    assert.deepEqual(await normalWindows(), beforeCreation);
     await startNewSpace(panel);
     await field.waitFor();
     assert.equal(await field.inputValue(), "Espacio 2");
     await field.press("Escape");
+    assert.equal(await storedWorkspaces(), beforeCancel + 1);
     await openPlanning().locator("[data-workspace-name]").dblclick();
     await field.waitFor();
     assert.equal(await field.inputValue(), "Planificación");
@@ -682,8 +760,12 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     const status = planningOpen.locator(".workspace-status");
     await status.getByText("Abierto", { exact: true }).waitFor();
     const statusRect = await status.boundingBox();
-    assert.ok(statusRect.x >= nameRect.x + nameRect.width);
-    assert.ok(Math.abs(statusRect.y + statusRect.height / 2 - nameRect.y - nameRect.height / 2) <= 4);
+    const tabsRect = await planningOpen.locator(".workspace-meta").boundingBox();
+    assert.ok(tabsRect.x >= nameRect.x + nameRect.width);
+    assert.ok(statusRect.x >= tabsRect.x + tabsRect.width);
+    assert.ok(Math.abs(statusRect.y + statusRect.height / 2 - nameRect.y - nameRect.height / 2) <= 2);
+    assert.ok(Math.abs(tabsRect.y + tabsRect.height / 2 - nameRect.y - nameRect.height / 2) <= 2);
+    assert.ok((await planningOpen.boundingBox()).height <= 36);
     const detailsMenu = panel.getByRole("button", { name: "Acciones para Planificación" });
     const planningRow = panel.locator(".workspace-row").filter({ hasText: "Planificación" });
     const originalHeight = (await planningRow.boundingBox()).height;
@@ -754,6 +836,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
       return [style.backgroundColor, style.borderTopColor, style.boxShadow];
     });
     assert.deepEqual(sortingStyles, ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none"]);
+    await panel.getByRole("menu").waitFor({ state: "detached" });
     await sort.focus();
     await panel.getByRole("tooltip").filter({ hasText: "Ordenar" }).waitFor();
     await sort.press("Enter");
@@ -782,7 +865,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await search.fill("");
 
     const archive = panel.getByRole("region", { name: "Archivo", exact: true });
-    await product.getByRole("button", { name: /Abrir Ingeniería/ }).getByText("1 pestaña", { exact: true })
+    await product.getByRole("button", { name: /Abrir Ingeniería/ }).locator(".workspace-meta")
       .dragTo(archive.getByRole("heading", { name: "Archivo", exact: true }));
     await archive.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
     await archive.getByRole("button", { name: "Archivo", exact: true }).dragTo(

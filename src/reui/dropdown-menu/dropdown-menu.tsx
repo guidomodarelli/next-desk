@@ -24,12 +24,13 @@ interface DropdownMenuProps {
   icon?: ReactNode;
   variant?: "default" | "ghost";
   triggerClassName?: string;
+  tooltipSide?: "top" | "left";
   disabled?: boolean;
   onCloseAutoFocus?: (event: Event) => void;
 }
 
 export function DropdownMenu({ label, accessibleLabel, iconOnly, items, icon, variant = "default",
-  triggerClassName, disabled, onCloseAutoFocus }: DropdownMenuProps) {
+  triggerClassName, tooltipSide, disabled, onCloseAutoFocus }: DropdownMenuProps) {
   const [open, setOpen] = useState(false);
   const trigger = <Primitive.Trigger asChild>
     <Button size={iconOnly ? "icon-sm" : "sm"} variant={variant === "ghost" || iconOnly ? "ghost" : "secondary"}
@@ -40,7 +41,7 @@ export function DropdownMenu({ label, accessibleLabel, iconOnly, items, icon, va
     </Button>
   </Primitive.Trigger>;
   return <Primitive.Root onOpenChange={setOpen}>
-    {iconOnly ? <Tooltip content={label} disabled={open}>{trigger}</Tooltip> : trigger}
+    {iconOnly ? <Tooltip content={label} side={tooltipSide} disabled={open}>{trigger}</Tooltip> : trigger}
     <Primitive.Portal>
       <Primitive.Content data-slot="dropdown-menu-content" className={styles.menu} sideOffset={4}
         collisionPadding={8} align="end" loop onCloseAutoFocus={onCloseAutoFocus}>

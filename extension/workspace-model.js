@@ -11,6 +11,7 @@ export const MESSAGE = Object.freeze({
   LIST: "list",
   CATALOG: "catalog",
   UPDATE_CATALOG: "update-catalog",
+  NEXT_WORKSPACE_NAME: "next-workspace-name",
   CREATE: "create",
   OPEN: "open",
   RENAME: "rename",

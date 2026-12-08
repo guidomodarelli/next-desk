@@ -12,5 +12,5 @@
   text-align: center;
 }
 .dropzone[data-dragging] { border-color: var(--accent-text); background: var(--accent-subtle); }
-.dropzone p { margin: 0; font-size: var(--text-sm); }
-.note { font-size: var(--text-xs); }
+.dropzone p { margin: 0; }
+.dropzone p, .note { font-size: var(--text-xs); }

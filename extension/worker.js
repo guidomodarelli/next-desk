@@ -184,7 +184,6 @@ async function openWorkspace(workspace, { focused = true, openCopy = false, igno
 }
 
 async function workspaceCreationName(workspaces, name) {
-  if (typeof name === "string") return { name: workspaceName(name), state: {} };
   const stored = (await chrome.storage.local.get(DEFAULT_WORKSPACE_NUMBER_KEY))[DEFAULT_WORKSPACE_NUMBER_KEY];
   let latest = Number.isSafeInteger(stored) ? stored : 0;
   for (const workspace of workspaces) {
@@ -193,11 +192,17 @@ async function workspaceCreationName(workspaces, name) {
     if (Number.isSafeInteger(number) && number < Number.MAX_SAFE_INTEGER) latest = Math.max(latest, number);
   }
   const number = latest + 1;
-  return { name: `Espacio ${number}`, state: { [DEFAULT_WORKSPACE_NUMBER_KEY]: number } };
+  return {
+    name: typeof name === "string" ? workspaceName(name) : `Espacio ${number}`,
+    state: { [DEFAULT_WORKSPACE_NUMBER_KEY]: number },
+  };
 }
 
 async function createWorkspace(message, workspaces, bindings) {
   const { name, state } = await workspaceCreationName(workspaces, message.name);
+  if (message.suggestedName !== undefined && message.suggestedName !== name) {
+    throw new WorkspaceError(`Cambió el nombre sugerido. Podés usar «${name}» o ingresar otro.`);
+  }
   const workspace = { id: crypto.randomUUID(), name, snapshot: EMPTY_SNAPSHOT };
   const catalog = await getCatalog();
   const creationState = {
@@ -222,12 +227,7 @@ async function createWorkspace(message, workspaces, bindings) {
   }
 
   await saveLocalWorkspaces([...workspaces, workspace], creationState);
-  try {
-    const result = await openWorkspace(workspace, { focused: typeof message.name === "string" });
-    return { ...result, id: workspace.id };
-  } catch {
-    return { id: workspace.id, warning: "El espacio se guardó. Seleccionalo para intentar abrir su ventana." };
-  }
+  return { id: workspace.id };
 }
 
 async function getMovableTab(windowId, tabId) {
@@ -445,6 +445,8 @@ async function dispatch(message) {
     }
     case MESSAGE.TAKE_MOVE_REQUEST:
       return takeMoveRequest(message.windowId);
+    case MESSAGE.NEXT_WORKSPACE_NAME:
+      return { name: (await workspaceCreationName(workspaces)).name };
     case MESSAGE.CREATE:
       return createWorkspace(message, workspaces, bindings);
     case MESSAGE.EXPORT:

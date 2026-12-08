@@ -9,12 +9,13 @@ import { NAME_LIMIT } from "../extension/workspace-model.js";
 interface InlineNameEditorProps {
   label: string;
   initialName: string;
+  cancelLabel?: string;
   onSave: (name: string) => Promise<void>;
   onClose: () => void;
 }
 
-/** Keeps the user's draft while a rename is pending or a save fails. */
-export function InlineNameEditor({ label, initialName, onSave, onClose }: InlineNameEditorProps) {
+/** Keeps the draft while a save is pending and lets the caller decide how to cancel. */
+export function InlineNameEditor({ label, initialName, cancelLabel = "Cancelar edición", onSave, onClose }: InlineNameEditorProps) {
   const [name, setName] = useState(initialName);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -64,9 +65,9 @@ export function InlineNameEditor({ label, initialName, onSave, onClose }: Inline
         <Check size={15} aria-hidden="true" />
       </Button>
     </Tooltip>
-    <Tooltip content="Cancelar edición">
+    <Tooltip content={cancelLabel}>
       <Button size="icon" type="button" variant="ghost" disabled={busy} onClick={onClose}
-        aria-label="Cancelar edición">
+        aria-label={cancelLabel}>
         <X size={15} aria-hidden="true" />
       </Button>
     </Tooltip>

@@ -57,9 +57,8 @@ export function FileDropzone({ accept, maxSize, disabled, label, description, no
         if (disabled || uploading) event.preventDefault();
         else actions.handleDrop(event);
       }}>
-      <input {...actions.getInputProps({ disabled: disabled || uploading })} className="visually-hidden"
-        tabIndex={-1} aria-label={label} />
-      <Upload size={18} aria-hidden="true" />
+      <input {...actions.getInputProps({ disabled: disabled || uploading })} hidden />
+      <Upload size={16} aria-hidden="true" />
       <p>{isDragging ? dropLabel : description}</p>
       <Button variant="secondary" size="sm" loading={uploading} disabled={disabled && !uploading}
         onClick={actions.openFileDialog}>{label}</Button>
