@@ -726,6 +726,20 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     assert.equal(await panel.getByRole("button", { name: /Abrir Ingeniería/ }).count(), 0);
     await search.fill("ingenieria git.example");
     assert.deepEqual(await panel.locator("mark").allTextContents(), ["Ingeniería", "git.example"]);
+    const result = panel.getByRole("button", { name: /Abrir Ingeniería,/ });
+    const statusBadge = result.locator(".workspace-status");
+    for (const width of [320, 350, 768]) {
+      await panel.setViewportSize({ width, height: 800 });
+      const bounds = await Promise.all([
+        result, statusBadge,
+        panel.getByRole("button", { name: /^Ver pestañas de Ingeniería,/ }),
+        panel.getByRole("button", { name: "Acciones para Ingeniería" }),
+      ].map((element) => element.boundingBox()));
+      const centers = bounds.map(({ y, height }) => y + height / 2);
+      assert.ok(Math.max(...centers) - Math.min(...centers) <= 1,
+        `Centros verticales con dominio a ${width}px: ${centers.join(", ")}`);
+    }
+    await panel.setViewportSize({ width: 320, height: 800 });
     await search.press("Enter");
     await panel.getByRole("button", { name: /Abrir Ingeniería, Abierto/ }).waitFor();
 
