@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import {
   ArrowDown, ArrowDownAZ, ArrowDownWideNarrow, ArrowUp, Check, CircleDot, Clock, Ellipsis,
-  Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListFilter, ListOrdered, Pencil, SearchX,
+  Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListFilter, ListOrdered, Pencil, SearchX, X,
 } from "lucide-react";
 import { Accordion } from "./reui/accordion/accordion";
 import { Button } from "./reui/button/button";
@@ -11,6 +11,8 @@ import { EmptyState } from "./reui/empty-state/empty-state";
 import { SearchField } from "./reui/search-field/search-field";
 import { Skeleton } from "./reui/skeleton/skeleton";
 import { Tooltip } from "./reui/tooltip/tooltip";
+import { NAME_LIMIT } from "../extension/workspace-model.js";
+import { navigateResults } from "./result-navigation";
 import { InlineNameEditor } from "./inline-name-editor";
 import { DraggableSection, DraggableWorkspace, useWorkspaceDrag } from "./workspace-drag";
 import { indexWorkspaces, searchWorkspaces, sortWorkspaceMatches, workspaceSection } from "./workspace-search";
@@ -56,6 +58,7 @@ interface WorkspaceBrowserProps {
   editingId: string | null;
   workspaceDraft?: ReactNode;
   searchReset: number;
+  createFromSearch: (name: string) => void;
   openWorkspace: (workspace: Workspace) => void;
   changeCatalog: (command: Command) => Promise<void>;
   organize: (command: Command, message?: string) => void;
@@ -82,7 +85,7 @@ function isEditableTarget(target: EventTarget | null) {
 
 export function WorkspaceBrowser({
   workspaces, catalog, loading, listError, busy, editingId, workspaceDraft, searchReset,
-  openWorkspace, changeCatalog, organize, renderRow,
+  createFromSearch, openWorkspace, changeCatalog, organize, renderRow,
 }: WorkspaceBrowserProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<WorkspaceFilter>("all");
@@ -116,6 +119,7 @@ export function WorkspaceBrowser({
         isEditableTarget(event.target) || document.querySelector('[role="dialog"][data-state="open"]') || !search.current || search.current.closest("[hidden]")) return;
       event.preventDefault();
       search.current.focus();
+      search.current.select();
     };
     document.addEventListener("keydown", onShortcut);
     return () => {
@@ -155,16 +159,17 @@ export function WorkspaceBrowser({
       event.preventDefault();
       event.stopPropagation();
       setQuery("");
+    } else if (event.key === "Escape" && filter !== "all") {
+      event.preventDefault();
+      setFilter("all");
     } else if (event.key === "Enter" && matches.length === 1 && !busy) {
       event.preventDefault();
       openWorkspace(matches[0].workspace);
-    } else if (event.key === "ArrowDown" && matches.length) {
-      event.preventDefault();
-      results.current?.querySelector<HTMLButtonElement>(".workspace-open")?.focus();
     }
   }
 
-  function closeSectionEditor() {
+  function closeSectionEditor(restoreFocus: boolean) {
+    if (!restoreFocus) sectionFocus.current = null;
     setSectionEditor(null);
   }
 
@@ -265,9 +270,11 @@ export function WorkspaceBrowser({
     </DraggableSection>;
   }
 
+  const activeFilter = FILTERS.find((option) => option.value === filter)?.label;
   const countMessage = matches.length === 1 ? "1 espacio encontrado" : `${matches.length} espacios encontrados`;
 
-  return <section className="workspace-section" aria-labelledby="workspaces-heading">
+  return <section className="workspace-section" aria-labelledby="workspaces-heading"
+    onKeyDown={(event) => navigateResults(event, search.current, results.current)}>
     <div className="workspace-group-heading">
       <h1 id="workspaces-heading">Tus espacios</h1>
       <Tooltip content="Nueva sección" side="left">
@@ -282,21 +289,25 @@ export function WorkspaceBrowser({
         </Button>
       </Tooltip>
     </div>
-    {sectionEditor === "new" && <InlineNameEditor label="Nombre de la sección" initialName=""
+    {sectionEditor === "new" && <InlineNameEditor creating label="Nombre de la sección" initialName=""
       onSave={(name) => changeCatalog({ action: "add-section", name })} onClose={closeSectionEditor} />}
     {(workspaces.length > 0 || filtering) && <>
       <SearchField ref={search} label="Buscar espacios" placeholder="Nombre o dominio" value={query}
         clearLabel="Limpiar búsqueda" onValueChange={setQuery} onKeyDown={searchKey}
         aria-keyshortcuts="/" autoComplete="off" spellCheck={false}
         endAction={<DropdownMenu label="Filtrar por estado"
-          accessibleLabel={`Filtrar por estado. ${FILTERS.find((option) => option.value === filter)?.label}`}
+          accessibleLabel={`Filtrar por estado. ${activeFilter}`}
           iconOnly variant="ghost" triggerClassName={filter === "all" ? undefined : "workspace-filter-active"}
           icon={<ListFilter size={16} />} items={FILTERS.map((option) => ({
             label: option.label, checked: option.value === filter, onSelect: () => setFilter(option.value),
           }))} />} />
-      <p className={filtering && matches.length ? "workspace-search-note" : "workspace-search-announcement"} role="status">
-        {filtering ? countMessage : ""}
-      </p>
+      <div className={filtering && (matches.length || filter !== "all") ? "search-summary" : "workspace-search-announcement"}>
+        <span role="status" className="workspace-search-note">{filtering ? countMessage : ""}</span>
+        {filter !== "all" && <Button size="sm" variant="ghost" aria-label={`Quitar filtro: ${activeFilter}`}
+          onClick={() => { setFilter("all"); search.current?.focus(); }}>
+          {activeFilter} <X size={14} aria-hidden="true" />
+        </Button>}
+      </div>
     </>}
     {loading ? <Skeleton label="Cargando espacios" lines={2} />
       : workspaces.length === 0 && !listError && !catalog.sections.length && !filtering && !workspaceDraft
@@ -305,9 +316,14 @@ export function WorkspaceBrowser({
         : filtering && matches.length === 0 && !editing && !workspaceDraft ? <EmptyState title="No hay coincidencias"
           description="Probá con otro nombre, otro dominio o cambiá el filtro."
           icon={<SearchX aria-hidden="true" />}
-          action={<Button variant="secondary" onClick={() => { setQuery(""); setFilter("all"); search.current?.focus(); }}>
+          action={<>
+          {searching && filter === "all" && query.trim().length <= NAME_LIMIT && <Button
+            className="create-from-search" disabled={busy} onClick={() => createFromSearch(query.trim())}>
+            Crear «{query.trim()}»
+          </Button>}
+          <Button variant="ghost" onClick={() => { setQuery(""); setFilter("all"); search.current?.focus(); }}>
             Ver todos los espacios
-          </Button>} />
+          </Button></>} />
           : <div className="workspace-groups" ref={results}>{groups.map(renderSection)}</div>}
   </section>;
 }

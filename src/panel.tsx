@@ -18,6 +18,9 @@ import { Notifications, toast } from "./reui/sonner/sonner";
 import { DriveSyncControls } from "./drive-sync-controls";
 import { InlineNameEditor } from "./inline-name-editor";
 import { ActivityDate, Highlight, WorkspaceBrowser } from "./workspace-browser";
+import { SearchField } from "./reui/search-field/search-field";
+import { navigateResults } from "./result-navigation";
+import { indexWorkspaces, searchWorkspaces } from "./workspace-search";
 import type { WorkspaceMatch } from "./workspace-search";
 import { useWorkspaces } from "./use-workspaces";
 import type { Workspace, WorkspaceActivity } from "./use-workspaces";
@@ -81,7 +84,7 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
   hasCurrent: boolean;
   busy: boolean;
   onSaveName: (name: string) => Promise<void>;
-  onStopEditing: () => void;
+  onStopEditing: (restoreFocus: boolean) => void;
   onOpen: () => void;
   onMove: () => void;
   onEdit: (type: "rename" | "link" | "remove" | "details") => void;
@@ -116,7 +119,7 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
 
   return <div className="workspace-row">
     {editing ? <InlineNameEditor label="Nombre del espacio" initialName={workspace.name} onSave={onSaveName} onClose={onStopEditing} /> :
-      <Button className="workspace-open" variant="ghost" fluidLabel disabled={busy}
+      <Button data-result className="workspace-open" variant="ghost" fluidLabel disabled={busy}
         onPointerDown={clearSingleClick} onClick={nameWasClicked}
         onDoubleClick={(event) => {
           if (canRename && event.target instanceof Element && event.target.closest("[data-workspace-name]")) {
@@ -235,17 +238,45 @@ function MovePicker({ open, busy, destinations, error, onDismiss, onSelect, rest
   onSelect: (workspace: Workspace) => void;
   restoreFocus: (event: Event) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const matches = searchWorkspaces(indexWorkspaces(destinations), query, "all")
+    .sort((first, second) => first.rank - second.rank);
+
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onDismiss(); }}>
     <DialogContent title="Mover pestaña a Next Desk" description="Elegí un espacio de destino."
-      closeLabel="Cerrar diálogo" className="workspace-dialog" onCloseAutoFocus={restoreFocus}>
+      closeLabel="Cerrar diálogo" className="workspace-dialog" onCloseAutoFocus={restoreFocus}
+      onKeyDown={(event) => navigateResults(event, search.current, list.current)}
+      onEscapeKeyDown={(event) => {
+        if (query) {
+          event.preventDefault();
+          setQuery("");
+          search.current?.focus();
+        }
+      }}>
       {error && <Alert tone="danger" title={error} />}
-      {destinations.length ? <ul className="workspace-list move-list">
-        {destinations.map((workspace) => <li key={workspace.id}>
-          <Button variant="ghost" className="move-destination" fluidLabel disabled={busy} onClick={() => onSelect(workspace)}>
-            {workspace.name}
-          </Button>
-        </li>)}
-      </ul> : <EmptyState title="No hay destinos disponibles" description="Creá otro espacio para mover la pestaña." />}
+      {destinations.length ? <>
+        <SearchField ref={search} label="Buscar destino" placeholder="Nombre o dominio" value={query}
+          clearLabel="Limpiar búsqueda" onValueChange={setQuery} autoComplete="off" spellCheck={false}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && matches.length === 1 && !busy) {
+              event.preventDefault();
+              onSelect(matches[0].workspace);
+            }
+          }} />
+        <ul ref={list} className="workspace-list move-list">
+          {matches.map(({ workspace, name, domains }) => <li key={workspace.id}>
+            <Button data-result variant="ghost" className="move-destination" fluidLabel disabled={busy} onClick={() => onSelect(workspace)}>
+              <span className="workspace-copy">
+                <span><Highlight parts={name} /></span>
+                {domains.map((parts, index) => <span className="workspace-domains" key={index}><Highlight parts={parts} /></span>)}
+              </span>
+            </Button>
+          </li>)}
+        </ul>
+        {!matches.length && <p role="status" className="workspace-search-note">No hay destinos que coincidan.</p>}
+      </> : <EmptyState title="No hay destinos disponibles" description="Creá otro espacio para mover la pestaña." />}
       <div className="dialog-actions">
         <DialogClose asChild><Button variant="secondary" disabled={busy}>Cancelar</Button></DialogClose>
       </div>
@@ -285,7 +316,7 @@ function Panel() {
   const { workspaces, catalog, loading, listError, refresh, request } = useWorkspaces();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchReset, setSearchReset] = useState(0);
-  const [workspaceDraft, setWorkspaceDraft] = useState<{ name: string; capture: boolean } | null>(null);
+  const [workspaceDraft, setWorkspaceDraft] = useState<{ name: string; capture: boolean; suggested: boolean } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsTitle = useRef<HTMLHeadingElement>(null);
@@ -416,14 +447,14 @@ function Panel() {
       afterSuccess: ({ name }) => {
         setSearchReset((value) => value + 1);
         setEditingId(null);
-        setWorkspaceDraft({ name, capture });
+        setWorkspaceDraft({ name, capture, suggested: true });
       },
     });
   }
 
   async function saveWorkspaceDraft(name: string) {
     if (!workspaceDraft) return;
-    const usesSuggestion = name === workspaceDraft.name;
+    const usesSuggestion = workspaceDraft.suggested && name === workspaceDraft.name;
     const { id } = await request<{ id: string }>(MESSAGE.CREATE, {
       capture: workspaceDraft.capture,
       name: usesSuggestion ? undefined : name,
@@ -434,8 +465,8 @@ function Panel() {
     await refresh();
   }
 
-  function closeWorkspaceDraft() {
-    workspaceFocus.current ??= {};
+  function closeWorkspaceDraft(restoreFocus: boolean) {
+    if (restoreFocus) workspaceFocus.current ??= {};
     setWorkspaceDraft(null);
   }
 
@@ -444,8 +475,8 @@ function Panel() {
     await refresh();
   }
 
-  function stopEditing(id: string) {
-    workspaceFocus.current = { workspaceId: id };
+  function stopEditing(id: string, restoreFocus: boolean) {
+    if (restoreFocus) workspaceFocus.current = { workspaceId: id };
     setEditingId(null);
   }
 
@@ -508,14 +539,15 @@ function Panel() {
 
     <WorkspaceBrowser workspaces={workspaces} catalog={catalog} loading={loading} listError={listError} busy={busy}
       workspaceDraft={workspaceDraft && <InlineNameEditor label="Nombre del espacio" initialName={workspaceDraft.name}
-        cancelLabel="Cancelar creación" onSave={saveWorkspaceDraft} onClose={closeWorkspaceDraft} />}
+        creating onSave={saveWorkspaceDraft} onClose={closeWorkspaceDraft} />}
+      createFromSearch={(name) => setWorkspaceDraft({ name, capture: false, suggested: false })}
       editingId={editingId} searchReset={searchReset} openWorkspace={(workspace) => void workspaceAction("open", workspace)}
       changeCatalog={changeCatalog} organize={(command, message) => void perform(() => changeCatalog(command), () => message)}
       renderRow={(match, organization) => {
         const { workspace } = match;
         return <WorkspaceRow match={match} organization={organization}
           editing={editingId === workspace.id} canRename={!editingWorkspace} hasCurrent={hasCurrent} busy={busy}
-          onSaveName={(name) => saveWorkspaceName(workspace.id, name)} onStopEditing={() => stopEditing(workspace.id)}
+          onSaveName={(name) => saveWorkspaceName(workspace.id, name)} onStopEditing={(restoreFocus) => stopEditing(workspace.id, restoreFocus)}
           onOpen={() => {
             returnFocus.current = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>(".workspace-open") ?? null;
             void workspaceAction("open", workspace);
@@ -538,7 +570,10 @@ function Panel() {
       }} />
 
     </div>
-    {settingsOpen && <section className="panel-content" aria-labelledby="settings-title">
+    {settingsOpen && <section className="panel-content" aria-labelledby="settings-title"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) showSettings(false);
+      }}>
       <header className="settings-heading">
         <Button className="settings-back" variant="ghost" size="sm" aria-label="Volver a los espacios" onClick={() => showSettings(false)}>
           <ArrowLeft size={14} aria-hidden="true" /> Volver
@@ -555,7 +590,14 @@ function Panel() {
         disabled={busy} label="Importar copia" dropLabel="Soltá la copia"
         description="Los espacios de la copia se agregan a tu lista."
         note={`JSON de hasta ${BACKUP_LIMIT_MB} MB`} onUpload={importBackup} />
-    </div> }, { id: "drive-sync", title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> }]} />
+    </div> }, { id: "drive-sync", title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> },
+      { id: "shortcuts", title: "Atajos de teclado", content: <dl className="workspace-activity">
+        <dt>Buscar</dt><dd><kbd>/</kbd></dd>
+        <dt>Recorrer espacios</dt><dd><kbd>↑ ↓</kbd></dd>
+        <dt>Abrir o guardar</dt><dd><kbd>Enter</kbd></dd>
+        <dt>Renombrar</dt><dd><kbd>{IS_MAC ? "⌘ Enter" : "F2"}</kbd></dd>
+        <dt>Cancelar o volver</dt><dd><kbd>Esc</kbd></dd>
+      </dl> }]} />
     </section>}
 
     {dialog?.selection.type === "move" &&
