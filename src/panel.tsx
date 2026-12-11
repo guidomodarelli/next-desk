@@ -140,18 +140,16 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
         aria-keyshortcuts={canRename ? (IS_MAC ? "Meta+Enter" : "F2") : undefined}
         aria-label={`Abrir ${workspace.name}, ${state}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
         <span className="workspace-copy">
-          <span className="workspace-row-heading">
-            <strong className="workspace-name" data-workspace-name title={`${workspace.name} · Doble clic para renombrar`}>
-              <Highlight parts={match.name} />
-            </strong>
-            <Badge className="workspace-status" size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>
-              {state}
-            </Badge>
-          </span>
+          <strong className="workspace-name" data-workspace-name title={`${workspace.name} · Doble clic para renombrar`}>
+            <Highlight parts={match.name} />
+          </strong>
           {match.domains.length > 0 && <span className="workspace-domains">
             {match.domains.map((parts) => <span key={parts.map((part) => part.text).join("")}><Highlight parts={parts} /></span>)}
           </span>}
         </span>
+        <Badge className="workspace-status" size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>
+          {state}
+        </Badge>
       </Button>}
     {!editing && <Tooltip content="Ver pestañas" side="left">
       <Button className="workspace-meta" variant="ghost" size="sm" disabled={busy}
