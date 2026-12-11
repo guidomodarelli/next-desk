@@ -16,7 +16,7 @@ const SORT_NAME = new Intl.Collator("es", { sensitivity: "base", numeric: true }
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_DOMAIN_MATCHES = 2;
 
-function fold(value: string) {
+export function fold(value: string) {
   return value.normalize("NFD").replace(/\p{Mark}/gu, "").toLowerCase();
 }
 

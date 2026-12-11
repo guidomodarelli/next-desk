@@ -194,7 +194,28 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     await controllerPanel.getByRole("button", { name: /Abrir Trabajo, Abierto, 4 pestañas/ }).click();
     assert.equal(await draftPage.getByLabel("Borrador").inputValue(), "se conserva");
 
-    await panel.evaluate(async (tabId) => chrome.tabs.update(tabId, { active: true }), draftTab);
+    await controllerPanel.setViewportSize({ width: 320, height: 740 });
+    await controllerPanel.getByRole("button", { name: /^Ver pestañas de Trabajo,/ }).click();
+    const tabSearch = controllerPanel.getByRole("searchbox", { name: "Buscar pestañas" });
+    await tabSearch.fill("investigacion");
+    const details = controllerPanel.getByRole("dialog");
+    assert.equal(await details.getByRole("button", { name: /^Ir a / }).count(), 2);
+    await tabSearch.fill("prueba draft");
+    const stale = await controllerPanel.evaluate(async ({ draftTab, origin }) => {
+      const { workspaces } = await chrome.storage.local.get("workspaces");
+      const { id } = workspaces.find((item) => item.name === "Trabajo");
+      const response = await chrome.runtime.sendMessage({ type: "focus-tab", id, tabId: draftTab, url: origin + "/anterior" });
+      return { error: response.error, active: (await chrome.tabs.get(draftTab)).active };
+    }, { draftTab, origin });
+    assert.match(stale.error, /La pestaña cambió/);
+    assert.equal(stale.active, false);
+    await details.getByRole("button", { name: "Ir a Pestaña de prueba" }).waitFor();
+    assert.equal(await details.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
+    await tabSearch.press("Enter");
+    await details.waitFor({ state: "hidden" });
+    assert.ok(await panel.evaluate(async (id) => (await chrome.tabs.get(id)).active, draftTab));
+    assert.equal(await draftPage.getByLabel("Borrador").inputValue(), "se conserva");
+    await controllerPanel.setViewportSize({ width: 1280, height: 720 });
     await panel.getByRole("button", { name: "Acciones para Personal" }).press("Enter");
     await panel.getByRole("menuitem", { name: "Mover pestaña actual aquí" }).waitFor();
     await panel.keyboard.press("Escape");
@@ -222,6 +243,14 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     panel = controllerPanel;
     await panel.getByRole("button", { name: /Abrir Trabajo, Guardado, 3 pestañas/ }).waitFor();
 
+    await panel.bringToFront();
+    await panel.getByRole("button", { name: /^Ver pestañas de Trabajo,/ }).click();
+    await tabSearch.fill("investigacion");
+    assert.equal(await details.getByRole("button", { name: /^Ir a / }).count(), 0);
+    await details.getByRole("button", { name: "Copiar 2 enlaces" }).click();
+    await details.getByText("2 enlaces copiados.").waitFor();
+    await details.getByRole("button", { name: "Cerrar detalles" }).click();
+    await panel.getByRole("button", { name: /Abrir Trabajo, Guardado, 3 pestañas/ }).waitFor();
     await panel.getByRole("button", { name: /Abrir Trabajo, Guardado/ }).click();
     await panel.getByRole("button", { name: /Abrir Trabajo, Abierto, 3 pestañas/ }).waitFor();
     const restored = await panel.evaluate(async (origin) => {
@@ -767,9 +796,9 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     const status = planningOpen.locator(".workspace-status");
     await status.getByText("Abierto", { exact: true }).waitFor();
     const statusRect = await status.boundingBox();
-    const tabsRect = await planningOpen.locator(".workspace-meta").boundingBox();
-    assert.ok(tabsRect.x >= nameRect.x + nameRect.width);
-    assert.ok(statusRect.x >= tabsRect.x + tabsRect.width);
+    const tabsRect = await panel.getByRole("button", { name: /^Ver pestañas de Planificación,/ }).boundingBox();
+    assert.ok(statusRect.x >= nameRect.x + nameRect.width);
+    assert.ok(tabsRect.x >= statusRect.x + statusRect.width);
     assert.ok(Math.abs(statusRect.y + statusRect.height / 2 - nameRect.y - nameRect.height / 2) <= 2);
     assert.ok(Math.abs(tabsRect.y + tabsRect.height / 2 - nameRect.y - nameRect.height / 2) <= 2);
     assert.ok((await planningOpen.boundingBox()).height <= 36);
@@ -872,7 +901,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await search.fill("");
 
     const archive = panel.getByRole("region", { name: "Archivo", exact: true });
-    await product.getByRole("button", { name: /Abrir Ingeniería/ }).locator(".workspace-meta")
+    await product.getByRole("button", { name: /Abrir Ingeniería/ }).locator(".workspace-status")
       .dragTo(archive.getByRole("heading", { name: "Archivo", exact: true }));
     await archive.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
     await archive.getByRole("button", { name: "Archivo", exact: true }).dragTo(
