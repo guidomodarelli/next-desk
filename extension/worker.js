@@ -422,6 +422,23 @@ function savedDomains(tabs) {
   return [...domains];
 }
 
+/** Los títulos y los identificadores de Chrome solo se consultan al abrir el detalle. */
+async function listWorkspaceTabs(workspace, windowId) {
+  const window = await getNormalWindow(windowId, { populate: true });
+  const groups = window ? await chrome.tabGroups.query({ windowId }) : workspace.snapshot.groups;
+  const titles = new Map(groups.map((group, index) => [window ? group.id : index, group.title]));
+  const tabs = [];
+  for (const tab of window?.tabs ?? workspace.snapshot.tabs) {
+    const url = restorableUrl(tab.pendingUrl || tab.url);
+    if (!url || url === NEW_TAB) continue;
+    tabs.push({
+      url, pinned: tab.pinned, group: titles.get(window ? tab.groupId : tab.groupIndex),
+      ...(window && { id: tab.id, title: tab.pendingUrl ? undefined : tab.title, active: tab.active }),
+    });
+  }
+  return tabs;
+}
+
 async function dispatch(message) {
   const workspaces = await getWorkspaces();
   const bindings = await getBindings();
@@ -466,6 +483,20 @@ async function dispatch(message) {
   assertWorkspaceAvailable(workspace.id);
 
   switch (message.type) {
+    case MESSAGE.LIST_TABS:
+      return listWorkspaceTabs(workspace, bindings[workspace.id]);
+    case MESSAGE.FOCUS_TAB: {
+      const window = await getNormalWindow(bindings[workspace.id], { populate: true });
+      const tab = window?.tabs.find((candidate) => candidate.id === message.tabId);
+      const url = restorableUrl(tab?.pendingUrl || tab?.url);
+      if (!tab || !url || url === NEW_TAB || url !== message.url) {
+        throw new WorkspaceError("La pestaña cambió de lugar o de página. Volvé a consultar las pestañas.");
+      }
+      await chrome.tabs.update(tab.id, { active: true });
+      await focusWindow(window);
+      await recordRecentWorkspace(workspace.id);
+      return {};
+    }
     case MESSAGE.OPEN:
       return openWorkspace(workspace, { openCopy: message.openCopy === true });
     case MESSAGE.LINK:

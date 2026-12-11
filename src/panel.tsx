@@ -17,13 +17,14 @@ import { Tooltip } from "./reui/tooltip/tooltip";
 import { Notifications, toast } from "./reui/sonner/sonner";
 import { DriveSyncControls } from "./drive-sync-controls";
 import { InlineNameEditor } from "./inline-name-editor";
-import { ActivityDate, Highlight, WorkspaceBrowser } from "./workspace-browser";
+import { WorkspaceDetails } from "./workspace-details";
+import { Highlight, WorkspaceBrowser } from "./workspace-browser";
 import { SearchField } from "./reui/search-field/search-field";
 import { navigateResults } from "./result-navigation";
 import { indexWorkspaces, searchWorkspaces } from "./workspace-search";
 import type { WorkspaceMatch } from "./workspace-search";
 import { useWorkspaces } from "./use-workspaces";
-import type { Workspace, WorkspaceActivity } from "./use-workspaces";
+import type { Workspace } from "./use-workspaces";
 import { BACKUP_FILE_LIMIT, MESSAGE, MOVE_REQUEST_KEY } from "../extension/workspace-model.js";
 
 type EditorState =
@@ -76,7 +77,7 @@ function saveBackup(backup: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
 }
 
-function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit }: {
+function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit, onTabs }: {
   match: WorkspaceMatch;
   organization: { label: string; onSelect: () => void; disabled?: boolean; icon?: React.ReactNode }[];
   editing: boolean;
@@ -87,6 +88,7 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
   onStopEditing: (restoreFocus: boolean) => void;
   onOpen: () => void;
   onMove: () => void;
+  onTabs: (trigger: HTMLButtonElement) => void;
   onEdit: (type: "rename" | "link" | "remove" | "details") => void;
 }) {
   const { workspace } = match;
@@ -142,10 +144,6 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
             <strong className="workspace-name" data-workspace-name title={`${workspace.name} · Doble clic para renombrar`}>
               <Highlight parts={match.name} />
             </strong>
-            <span className="workspace-meta" title={tabCount} aria-hidden="true">
-              <PanelsTopLeft size={12} />
-              {workspace.tabCount}
-            </span>
             <Badge className="workspace-status" size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>
               {state}
             </Badge>
@@ -155,31 +153,18 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
           </span>}
         </span>
       </Button>}
+    {!editing && <Tooltip content="Ver pestañas" side="left">
+      <Button className="workspace-meta" variant="ghost" size="sm" disabled={busy}
+        aria-label={`Ver pestañas de ${workspace.name}, ${tabCount}`} aria-haspopup="dialog"
+        onClick={(event) => onTabs(event.currentTarget)}>
+        <PanelsTopLeft size={13} aria-hidden="true" /> {workspace.tabCount}
+      </Button>
+    </Tooltip>}
     <DropdownMenu label="Acciones" accessibleLabel={`Acciones para ${workspace.name}`} iconOnly variant="ghost" tooltipSide="left"
       icon={<Ellipsis size={16} />} items={items} onCloseAutoFocus={(event) => {
         if (document.querySelector('[role="dialog"][data-state="open"]')) event.preventDefault();
       }} />
   </div>;
-}
-
-function WorkspaceDetails({ name, timestamps, open, onDismiss, restoreFocus }: {
-  name: string;
-  timestamps?: WorkspaceActivity;
-  open: boolean;
-  onDismiss: () => void;
-  restoreFocus: (event: Event) => void;
-}) {
-  const hasActivity = timestamps?.createdAt || timestamps?.openedAt || timestamps?.updatedAt;
-  return <Dialog open={open} onOpenChange={(next) => { if (!next) onDismiss(); }}>
-    <DialogContent title="Detalles del espacio" description={name}
-      closeLabel="Cerrar detalles" className="workspace-dialog" onCloseAutoFocus={restoreFocus}>
-      {hasActivity ? <dl className="workspace-activity">
-        {timestamps?.createdAt && <ActivityDate label="Creación" value={timestamps.createdAt} />}
-        {timestamps?.openedAt && <ActivityDate label="Última apertura" value={timestamps.openedAt} />}
-        {timestamps?.updatedAt && <ActivityDate label="Último cambio" value={timestamps.updatedAt} />}
-      </dl> : <p className="workspace-details-empty">Todavía no hay fechas registradas.</p>}
-    </DialogContent>
-  </Dialog>;
 }
 
 function removalDescription(name: string, confirmation: RemovalConfirmation) {
@@ -548,6 +533,7 @@ function Panel() {
         return <WorkspaceRow match={match} organization={organization}
           editing={editingId === workspace.id} canRename={!editingWorkspace} hasCurrent={hasCurrent} busy={busy}
           onSaveName={(name) => saveWorkspaceName(workspace.id, name)} onStopEditing={(restoreFocus) => stopEditing(workspace.id, restoreFocus)}
+          onTabs={(trigger) => openDialog({ type: "details", workspace }, trigger)}
           onOpen={() => {
             returnFocus.current = document.getElementById(workspace.id)?.querySelector<HTMLButtonElement>(".workspace-open") ?? null;
             void workspaceAction("open", workspace);
@@ -623,7 +609,7 @@ function Panel() {
           void workspaceAction("recover", workspace, { recoveryWindowId: recovery.windowId, tabId: recovery.tabId }, true);
         }} />}
     {dialog?.selection.type === "details" &&
-      <WorkspaceDetails key={dialog.version} name={dialog.selection.workspace.name}
+      <WorkspaceDetails key={dialog.version} workspace={dialog.selection.workspace} request={request}
         timestamps={catalog.activity[dialog.selection.workspace.id]} open={dialog.open}
         onDismiss={closeDialog} restoreFocus={restoreFocus} />}
     {dialog && (dialog.selection.type === "link" || dialog.selection.type === "remove") &&
