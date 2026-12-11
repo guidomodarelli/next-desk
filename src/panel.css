@@ -104,7 +104,7 @@ body {
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
-.move-list { margin-block-end: var(--space-4); }
+.move-list { max-block-size: 45dvh; overflow-y: auto; min-block-size: 0; padding: var(--space-1); }
 .workspace-dialog { max-inline-size: calc(100vw - 1.5rem); }
 .dialog-form, .backup-actions {
   display: grid;
@@ -261,3 +261,21 @@ body {
 .settings-heading h1 { margin: 0; font-size: var(--text-lg); font-weight: 550; }
 
 .panel button.workspace-filter-active { color: var(--accent-text); }
+.search-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.search-summary button { color: var(--accent-text); }
+.panel .create-from-search {
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--reui-control);
+  padding-block: var(--space-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-activity kbd { font: inherit; font-weight: 600; }
+.workspace-domains > span { overflow-wrap: anywhere; }

@@ -727,10 +727,12 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     const beforeCancel = await storedWorkspaces();
     await field.fill("Borrador que no se guarda");
     await panel.getByRole("button", { name: "Acciones para Planificación" }).click();
-    assert.equal(await panel.getByRole("menuitem", { name: "Renombrar", exact: true }).getAttribute("aria-disabled"), "true");
+    await field.waitFor({ state: "detached" });
+    assert.equal(await panel.getByRole("menuitem", { name: "Renombrar", exact: true }).isEnabled(), true);
     await panel.keyboard.press("Escape");
     await panel.getByRole("menu").waitFor({ state: "detached" });
-    assert.equal(await field.inputValue(), "Borrador que no se guarda");
+    assert.equal(await storedWorkspaces(), beforeCancel);
+    await startNewSpace(panel);
     await panel.getByRole("button", { name: "Cancelar creación" }).click();
     await field.waitFor({ state: "detached" });
     const create = panel.getByRole("button", { name: "Nuevo espacio", exact: true });
@@ -880,6 +882,103 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
       const { workspaceCatalog } = await chrome.storage.local.get("workspaceCatalog");
       return workspaceCatalog.sections.map((section) => section.name).join(",") === "Archivo,Producto";
     });
+  } finally {
+    await context?.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
+test("guarda ediciones al salir, descarta altas y permite buscar y recorrer destinos", { timeout: 35_000 }, async () => {
+  const profile = await mkdtemp(resolve(tmpdir(), "next-desk-navigation-"));
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true, viewport: { width: 320, height: 740 },
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    panel.setDefaultTimeout(5000);
+    await panel.goto(new URL("panel.html", worker.url()).href);
+    await createNamedSpace(panel, "Uno");
+    const search = panel.getByRole("searchbox", { name: "Buscar espacios" });
+    const field = panel.getByRole("textbox", { name: "Nombre del espacio" });
+    const first = panel.getByRole("button", { name: /^Abrir Uno,/ });
+    await first.press("F2");
+    await field.fill("  Música  ");
+    await search.click();
+    const music = panel.getByRole("button", { name: /^Abrir Música,/ });
+    await music.waitFor();
+    const focused = (locator) => locator.evaluate((element) => document.activeElement === element);
+    assert.ok(await focused(search));
+    for (const name of ["   ", "Descartar"]) {
+      await music.press("F2");
+      await field.fill(name);
+      if (name.trim()) await panel.getByRole("button", { name: "Cancelar edición" }).click();
+      else await panel.getByRole("heading", { name: "Tus espacios" }).click();
+      await music.waitFor();
+    }
+    await startNewSpace(panel, true);
+    await field.fill("Sin confirmar");
+    await search.click();
+    await field.waitFor({ state: "detached" });
+    assert.ok(await focused(search));
+    assert.equal(await panel.getByRole("button", { name: /^Abrir / }).count(), 1);
+    await search.fill("musica");
+    await panel.getByRole("button", { name: /Filtrar por estado/ }).click();
+    await panel.getByRole("menuitemcheckbox", { name: "Abiertos" }).click();
+    await panel.getByRole("button", { name: "Quitar filtro: Abiertos" }).click();
+    await music.waitFor();
+    assert.equal(await search.inputValue(), "musica");
+    await search.fill("L".repeat(80));
+    await panel.getByRole("button", { name: /^Crear «/ }).waitFor();
+    assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth), 320);
+    await search.fill("Lectura");
+    await panel.getByRole("button", { name: "Crear «Lectura»" }).click();
+    assert.equal(await field.inputValue(), "Lectura");
+    await field.press("Enter");
+    const reading = panel.getByRole("button", { name: /^Abrir Lectura,/ });
+    await reading.waitFor();
+    await search.press("ArrowDown");
+    const rows = panel.getByRole("button", { name: /^Abrir / });
+    assert.ok(await focused(rows.first()));
+    await panel.keyboard.press("ArrowDown");
+    assert.ok(await focused(rows.last()));
+    await panel.keyboard.press("ArrowUp");
+    assert.ok(await focused(rows.first()));
+    await panel.keyboard.press("Escape");
+    assert.ok(await focused(search));
+    await panel.getByRole("button", { name: "Nueva sección" }).click();
+    const section = panel.getByRole("textbox", { name: "Nombre de la sección" });
+    await section.fill("Notas");
+    await section.press("Enter");
+    await panel.getByRole("heading", { name: "Notas" }).dblclick();
+    await section.fill("Ideas");
+    await search.click();
+    await panel.getByRole("heading", { name: "Ideas" }).waitFor();
+    assert.ok(await focused(search));
+    await openSettings(panel);
+    const shortcuts = panel.getByRole("button", { name: "Atajos de teclado" });
+    await shortcuts.click();
+    await panel.getByText("F2", { exact: true }).waitFor();
+    await shortcuts.press("Escape");
+    await search.waitFor();
+    await panel.evaluate(async () => {
+      const { id } = await chrome.windows.getCurrent();
+      const tab = await chrome.tabs.create({ active: false, url: "https://example.test/" });
+      await chrome.storage.session.set({ [`moveTabRequest:${id}`]: { tabId: tab.id } });
+    });
+    const destination = panel.getByRole("searchbox", { name: "Buscar destino" });
+    await destination.fill("musica");
+    const dialog = panel.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Música" }).waitFor();
+    assert.equal(await dialog.getByRole("button", { name: "Lectura" }).count(), 0);
+    await destination.press("Escape");
+    await dialog.getByRole("button", { name: "Lectura" }).waitFor();
+    await destination.fill("lectura");
+    await destination.press("Enter");
+    await dialog.waitFor({ state: "hidden" });
+    await panel.getByRole("button", { name: /Abrir Lectura, Abierto/ }).waitFor();
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });
