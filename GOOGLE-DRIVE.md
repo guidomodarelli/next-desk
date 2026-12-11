@@ -14,16 +14,19 @@ Antes de sincronizar enlaces de trabajo, usá el perfil y la cuenta laboral auto
 
 [OAuth para extensiones de Chrome](https://developer.chrome.com/docs/extensions/how-to/integrate/oauth) · [Datos de aplicación en Google Drive](https://developers.google.com/workspace/drive/api/guides/appdata)
 
-## Probar una instalación existente
+## Configurar esta instalación
 
-En el repositorio, compilá el panel y prepará el manifiesto de la misma carpeta que Chrome ya tiene cargada. Si Chrome carga esa misma carpeta, la configuración mantiene el ID de esa instalación y sus espacios locales.
+En la raíz del repositorio, creá `.env.local` y reemplazá el ejemplo por el ID del cliente de esta instalación.
 
-```bash
-pnpm build
-NEXT_DESK_DRIVE_TARGET=pilot NEXT_DESK_GOOGLE_CLIENT_ID='ID_DEL_CLIENTE' pnpm prepare:drive
+```dotenv
+NEXT_DESK_GOOGLE_CLIENT_ID=ID_DEL_CLIENTE.apps.googleusercontent.com
 ```
 
-Este comando cambia `extension/manifest.json` en el checkout para uso local. Dejá ese cambio de configuración fuera del commit. Desde `chrome://extensions`, recargá Next Desk y abrí **Sincronización con Google Drive → Conectar Google Drive**. La extensión pide permiso, carga los espacios de ese equipo y busca las copias de otros equipos.
+Ejecutá `pnpm build` o, si ya tenés el panel compilado, `node scripts/prepare-drive.mjs --local`. Ambos generan `extension/manifest.json` desde `manifest.template.json`. Git ignora tanto el resultado como `.env.local`. Para cambiar el manifiesto base, editá la plantilla.
+
+En `chrome://extensions`, recargá Next Desk desde la misma carpeta `extension/` para conservar el ID y los espacios locales. Abrí **Sincronización con Google Drive → Conectar Google Drive**. La extensión pide permiso, carga los espacios de ese equipo y busca las copias de otros equipos.
+
+Si antes usabas `NEXT_DESK_DRIVE_TARGET=pilot`, guardá tu ID en `.env.local` antes de actualizar el repositorio. El modo piloto sigue disponible para una prueba puntual y la siguiente compilación vuelve a usar la configuración local. Para volver al uso sin Drive, desconectá la cuenta, quitá la variable de `.env.local`, compilá y recargá la extensión.
 
 ## Preparar la misma extensión para varios equipos
 

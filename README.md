@@ -6,6 +6,12 @@ Extensión local para Chrome de escritorio. Cada espacio tiene su propia ventana
 
 ## Instalar
 
+Desde la raíz del repositorio, generá el manifiesto con Node.js 22 o posterior antes de cargar la extensión por primera vez y después de actualizarla. Si ya ejecutaste `pnpm build`, este paso está incluido.
+
+```bash
+node scripts/prepare-drive.mjs --local
+```
+
 1. Abrí `chrome://extensions` en Chrome 116 o posterior.
 2. Activá **Modo de desarrollador** y elegí **Cargar descomprimida**.
 3. Seleccioná la carpeta [extension](extension/), donde está `manifest.json`.

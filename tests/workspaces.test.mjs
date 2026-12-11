@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { test } from "node:test";
+import { writeManifest } from "../scripts/manifest.mjs";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const extension = resolve(import.meta.dirname, "../extension");
@@ -52,7 +53,11 @@ async function openSavedSpace(panel, name) {
   await panel.getByRole("button", { name: `Abrir ${name}, Guardado, 0 pestañas`, exact: true }).press("Enter");
 }
 
-test("creates, tracks, moves, closes, imports and restores spaces in Chromium", { timeout: 90_000 }, async () => {
+test("creates, tracks, moves, closes, imports and restores spaces in Chromium", { timeout: 90_000 }, async (testContext) => {
+  const extension = await mkdtemp(resolve(tmpdir(), "next-desk-extension-"));
+  testContext.after(() => rm(extension, { recursive: true, force: true }));
+  await cp(resolve(import.meta.dirname, "../extension"), extension, { recursive: true });
+  await writeManifest(extension);
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-"));
   const website = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
