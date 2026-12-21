@@ -1,0 +1,133 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/recargar-next-desk-al-actualizar",
+    "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
+    "fingerprint": "sha256:2e4d7fa3a00afe378903b4f9ea16e28c450a6f0f9d0fb89de76ff779c3b11e9e",
+    "uncommittedFiles": [
+      "src/use-workspaces.ts"
+    ],
+    "fileCount": 35,
+    "inputCount": 44
+  },
+  "evidence": [
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:53:37.261Z",
+      "source": "attested",
+      "summary": "La detección de compatibilidad y la recarga reutilizan EmptyState y Button. La compilación suma 484 bytes y conserva el CSS.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Peso combinado del JavaScript y CSS del panel en bytes",
+      "before": "492676",
+      "after": "493160",
+      "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:53:37.375Z",
+      "source": "attested",
+      "summary": "El panel con un proceso compatible conserva la cantidad de elementos.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Elementos del panel con todas las secciones abiertas",
+      "before": "675",
+      "after": "675",
+      "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:53:37.491Z",
+      "source": "attested",
+      "summary": "Al buscar se muestra solo la sección con coincidencias.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Elementos del panel al buscar un solo espacio",
+      "before": "106",
+      "after": "106",
+      "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:53:37.625Z",
+      "source": "attested",
+      "summary": "En ambas versiones plegar diez espacios elimina sus filas del árbol.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Elementos visibles y ocultos del DOM al plegar Clientes",
+      "before": "504",
+      "after": "504",
+      "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:53:37.753Z",
+      "source": "attested",
+      "summary": "El catálogo se guarda localmente, sin leer de nuevo las ventanas al plegar.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Solicitudes HTTP externas del panel",
+      "before": "0",
+      "after": "0",
+      "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "command": "node --test --test-name-pattern='panel actualizado|buscar y filtrar|plegado explícito|sección plegada' tests/workspace-sections.test.mjs",
+      "durationMs": 6598,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "d2669c5b8d5e938ac6c03e3a7bbc71a8f1e873bce124a39da08249fbef33aae1",
+      "recordedAt": "2026-12-21T14:53:52.455Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    }
+  ],
+  "limitations": [],
+  "mode": "full",
+  "pendingChecks": [],
+  "recordedAt": "2026-12-21T14:53:57.620Z",
+  "result": "verified",
+  "runId": "20261221T145317Z-b4c15b",
+  "scope": {
+    "decision": "incremental",
+    "reasons": [
+      "1 relevant change(s) since the verified run"
+    ],
+    "relevantChangesAtBegin": [
+      {
+        "change": "modified",
+        "key": "src/use-workspaces.ts#*",
+        "reason": "file tracked as a whole: load cannot be classified"
+      }
+    ],
+    "suggestedScope": [
+      "measure the complete flow panel.workspace-sections: before = the first revision that contains the last measured code (it was recorded over uncommitted changes on top of 4179a66faae6, which does not include them), or the revision without the new load, after = working tree",
+      "src/use-workspaces.ts (whole file) — file tracked as a whole: load cannot be classified"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "8009d7570e41afa2",
+      "references/bundle-lazy-loading.md": "687fd1107d865e9c",
+      "references/database-queries-n-plus-one.md": "ec9d1142b952aad1",
+      "references/images-fonts-scripts.md": "693a7bf147c99358",
+      "references/incremental-sweep-jobs.md": "c5c8e71bdba2e4a9",
+      "references/large-lists-dom.md": "8c39b8868ea4dc47",
+      "references/main-thread-long-tasks.md": "1b4d1e196e177f07",
+      "references/measurement-tools.md": "09a90a3ad362375e",
+      "references/memory-leaks.md": "c4b83fb18b23d59b",
+      "references/react-doctor-react-scan.md": "eac78118d89eb6b3",
+      "references/requests-caching.md": "e633dece788fb495",
+      "references/ssr-ttfb-streaming.md": "4af4c2c9b2ea71ef",
+      "references/unnecessary-renders.md": "286241722e646774"
+    },
+    "definitionHash": "sha256:5b37c6755ff2c070dfbea07faa90510925b8fd17a47da267f3961777c585ca28",
+    "name": "measured-performance-optimization",
+    "version": "1.8.0"
+  },
+  "summary": "El panel mantiene la misma cantidad de elementos en la lista, la búsqueda y la sección plegada. La verificación usa la lectura del catálogo ya existente, con 484 bytes adicionales de JavaScript y sin solicitudes HTTP adicionales.",
+  "schemaVersion": 1,
+  "startedAt": "2026-12-21T14:53:17.183Z",
+  "unitId": "panel.workspace-sections"
+}

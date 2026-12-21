@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { CATALOG_ACTION, GENERAL_SECTION, INACTIVE_SECTION } from "../extension/workspace-catalog.js";
 import { MESSAGE, NAME_LIMIT } from "../extension/workspace-model.js";
+import { writeManifest } from "../scripts/manifest.mjs";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const extension = resolve(import.meta.dirname, "../extension");
+const RELEASE_040 = "08004ec9d786341acd0452240b594c565a89dd5a";
 
-async function openPanel(testContext) {
+async function openPanel(testContext, installation = extension) {
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-sections-"));
   let context;
   testContext.after(async () => {
@@ -18,7 +21,7 @@ async function openPanel(testContext) {
   });
   context = await chromium.launchPersistentContext(profile, {
     channel: "chromium", headless: true, viewport: { width: 320, height: 720 },
-    args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
+    args: ["--disable-extensions-except=" + installation, "--load-extension=" + installation],
   });
   context.setDefaultTimeout(5000);
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
@@ -44,10 +47,69 @@ async function openPanel(testContext) {
     await draft.press("Enter");
     await draft.waitFor({ state: "detached" });
   };
-  return { page, section, button, draft, sectionName, search, readState, createSection, confirmName };
+  return { context, page, section, button, draft, sectionName, search, readState, createSection, confirmName };
 }
 
 const focused = (locator) => locator.evaluate((element) => element === document.activeElement);
+
+test("un panel actualizado permite recargar el fondo de 0.4.0 y plegar General sin perder espacios", async (testContext) => {
+  // Usamos el proceso de fondo publicado para comprobar la incompatibilidad con mensajes reales.
+  if (spawnSync("git", ["cat-file", "-e", RELEASE_040]).status !== 0 &&
+      execFileSync("git", ["rev-parse", "--is-shallow-repository"], { encoding: "utf8" }).trim() === "true") {
+    return testContext.skip("El clon superficial no incluye la versión 0.4.0");
+  }
+  const root = await mkdtemp(resolve(tmpdir(), "next-desk-update-"));
+  testContext.after(() => rm(root, { recursive: true, force: true }));
+  const installation = resolve(root, "extension");
+  const archive = execFileSync("git", ["archive", RELEASE_040, "extension", "manifest.template.json"]);
+  execFileSync("tar", ["-xf", "-", "-C", root], { input: archive });
+  await cp(resolve(root, "manifest.template.json"), resolve(installation, "manifest.json"));
+  const { context, page, button, readState, confirmName } = await openPanel(testContext, installation);
+  const panelUrl = page.url();
+  await button("Nuevo espacio").click();
+  await confirmName("Estudio Sur");
+  await button(/^Abrir Estudio Sur,/).waitFor();
+  const before = await readState();
+
+  // Al actualizar la carpeta con Chrome abierto, el panel y el fondo pueden quedar desfasados.
+  await cp(extension, installation, {
+    recursive: true, filter: (source) => source !== resolve(extension, "manifest.json"),
+  });
+  await writeManifest(installation);
+  await page.reload();
+  await page.getByRole("heading", { level: 1, name: "Terminá de actualizar Next Desk" }).waitFor();
+  const reload = button("Recargar extensión");
+  await reload.waitFor();
+  assert.equal(await button("General").count(), 0);
+  assert.deepEqual((await readState()).workspaces, before.workspaces);
+
+  // Chrome solo admite recargar instalaciones descomprimidas en modo de desarrollador.
+  const manager = await context.newPage();
+  await manager.goto("chrome://extensions");
+  const developerMode = manager.locator("#devMode");
+  if (!await developerMode.evaluate((toggle) => toggle.checked)) await developerMode.click();
+  await manager.locator("extensions-item").filter({ hasText: "Next Desk" }).locator("#dev-reload-button").waitFor();
+  // La recarga cierra el panel durante el clic. Registramos los dos eventos antes
+  // de activarlo en el navegador, sin esperar otra respuesta del panel cerrado.
+  await Promise.all([
+    page.waitForEvent("close"),
+    context.waitForEvent("serviceworker"),
+    reload.evaluate((control) => { requestAnimationFrame(() => control.click()); }),
+  ]);
+  const updated = await context.newPage();
+  await updated.goto(panelUrl);
+  await button("General", updated).click();
+  await updated.waitForFunction(async () => {
+    const { workspaceCatalog } = await chrome.storage.local.get("workspaceCatalog");
+    return workspaceCatalog.expanded?.general === false;
+  });
+  await updated.reload();
+  await updated.getByRole("button", { name: "General", exact: true, expanded: false }).waitFor();
+  assert.deepEqual(await updated.evaluate(async () => (await chrome.storage.local.get("workspaces")).workspaces),
+    before.workspaces);
+  await button("General", updated).click();
+  await button(/^Abrir Estudio Sur,/, updated).waitFor();
+});
 
 test("crear en una sección plegada solo la abre de forma permanente al confirmar", async (testContext) => {
   const { page, section, button, draft, readState, createSection, confirmName } = await openPanel(testContext);
@@ -257,13 +319,22 @@ test("el plegado explícito de General es idempotente y el alta global vuelve a 
   const { page, section, button, readState, confirmName } = await openPanel(testContext);
   await button("Nuevo espacio").click();
   await confirmName("Agenda");
+  await page.evaluate(async () => {
+    const { workspaceCatalog } = await chrome.storage.local.get("workspaceCatalog");
+    delete workspaceCatalog.expanded;
+    await chrome.storage.local.set({ workspaceCatalog });
+  });
+  await page.reload();
+  await button("General").click();
+  await page.waitForFunction(async () =>
+    (await chrome.storage.local.get("workspaceCatalog")).workspaceCatalog.expanded?.general === false);
   const command = { action: CATALOG_ACTION.SET_EXPANDED, sectionId: GENERAL_SECTION, expanded: false };
   const send = (command) => page.evaluate((message) => chrome.runtime.sendMessage(message), { type: MESSAGE.UPDATE_CATALOG, command });
-  assert.deepEqual(await send(command), { result: {} });
   assert.deepEqual(await send(command), { result: {} });
   await button(/^Abrir Agenda,/).waitFor({ state: "hidden" });
   const before = await readState();
   assert.equal(before.workspaceCatalog.expanded[GENERAL_SECTION], false);
+  assert.equal(Object.hasOwn(before.workspaceCatalog, "supportedActions"), false);
   assert.match((await send({ ...command, expanded: "false" })).error, /No se pudo organizar/);
   assert.deepEqual(await readState(), before);
   await button("Nuevo espacio").click();

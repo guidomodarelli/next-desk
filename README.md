@@ -17,7 +17,7 @@ node scripts/prepare-drive.mjs --local
 3. Seleccioná la carpeta [extension](extension/), donde está `manifest.json`.
 4. Abrí **Next Desk** desde el menú de extensiones. Podés fijar su icono para tener el panel a mano.
 
-La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **Recargar** en su tarjeta de extensiones y volvé a abrir el panel. [Guía de instalación local de Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+La carpeta incluye el panel compilado. Si ya tenías Next Desk cargada, usá **Recargar** en `chrome://extensions` y volvé a abrir el panel. Si el panel detecta que Chrome todavía ejecuta la versión anterior, también podés pulsar **Recargar extensión** ahí mismo. Tus espacios se conservan. [Guía de instalación local de Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
 
 ## Usar
 

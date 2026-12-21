@@ -1,0 +1,72 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/recargar-next-desk-al-actualizar",
+    "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
+    "fingerprint": "sha256:2e4d7fa3a00afe378903b4f9ea16e28c450a6f0f9d0fb89de76ff779c3b11e9e",
+    "uncommittedFiles": [
+      "src/use-workspaces.ts"
+    ],
+    "fileCount": 35,
+    "inputCount": 44
+  },
+  "evidence": [
+    {
+      "kind": "review",
+      "outcome": "pass",
+      "recordedAt": "2026-12-21T14:53:38.129Z",
+      "source": "attested",
+      "summary": "La lectura más reciente determina la compatibilidad. La lista de acciones se separa del catálogo local. Recargar requiere confirmación mediante el botón y evita enviar órdenes incompatibles. Se mantienen la reversión del plegado y el reintento de las altas ante un fallo de escritura."
+    },
+    {
+      "command": "node --test tests/workspace-sections.test.mjs",
+      "durationMs": 11839,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "21a2a68a363a206a6c40d30fc72324d86bd2396605e3138d160a48dfa0484984",
+      "recordedAt": "2026-12-21T14:53:45.781Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    }
+  ],
+  "limitations": [],
+  "mode": "full",
+  "pendingChecks": [],
+  "recordedAt": "2026-12-21T14:53:57.496Z",
+  "result": "verified",
+  "runId": "20261221T145316Z-c9156a",
+  "scope": {
+    "decision": "incremental",
+    "reasons": [
+      "1 relevant change(s) since the verified run"
+    ],
+    "relevantChangesAtBegin": [
+      {
+        "change": "modified",
+        "key": "src/use-workspaces.ts#*",
+        "reason": "file tracked as a whole: lifecycle impact cannot be classified"
+      }
+    ],
+    "suggestedScope": [
+      "src/use-workspaces.ts (whole file) — every operation in the file: class, concurrency, rollback and reconciliation"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "b27c2a155455a418",
+      "references/action-catalog.md": "559f6001b563cbca",
+      "references/concurrency-reconciliation.md": "1bb4d0816b1a483d",
+      "references/framework-primitives.md": "16fc928cc9cc1f3c",
+      "references/interaction-state-machine.md": "11d1dd3f5357da5b",
+      "references/optimistic-decision.md": "62c41b62a67ed97a"
+    },
+    "definitionHash": "sha256:51a0775f30cf38598419e1ce4bc142a3a3f8ab59d5ae24025f189dac2d588f27",
+    "name": "optimistic-action-mutations",
+    "version": "1.3.0"
+  },
+  "summary": "El panel detecta las operaciones admitidas sin guardar metadatos en el catálogo ni anticipar la recarga. Las escrituras fallidas conservan el reintento sin duplicaciones.",
+  "schemaVersion": 1,
+  "startedAt": "2026-12-21T14:53:16.892Z",
+  "unitId": "panel.workspace-sections"
+}

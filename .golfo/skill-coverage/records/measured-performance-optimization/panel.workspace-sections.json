@@ -6,17 +6,17 @@
   "verified": {
     "baseline": {
       "analyzer": "file-level/1",
-      "branch": "feature/collapsible-workspace-sections",
-      "commit": "9b8d6f34f218ecbae193a266788d2eee55dc5a76",
+      "branch": "feature/recargar-next-desk-al-actualizar",
+      "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
       "files": {
         "src/workspace-browser.tsx": "02eb077f6aaa11ab",
-        "src/panel.tsx": "9776d0468a2deddf",
-        "extension/worker.js": "d3f7750ed49c5f77",
+        "src/panel.tsx": "316d0e20d23e81aa",
+        "extension/worker.js": "ab17ffc1cc9120b7",
         "extension/workspace-catalog.js": "62b91594ae776e43",
         "src/reui/accordion/accordion.tsx": "f13e96e908a286c1",
         "src/reui/button/button.tsx": "3762d12acbdf25c9",
         "src/reui/dropdown-menu/dropdown-menu.tsx": "19eee92bbb32df73",
-        "src/reui/empty-state/empty-state.tsx": "246f53963e28b0eb",
+        "src/reui/empty-state/empty-state.tsx": "c3159f8e66868702",
         "src/reui/search-field/search-field.tsx": "c107f44e4346b5ad",
         "src/reui/skeleton/skeleton.tsx": "22727c86613f6e15",
         "src/reui/sonner/sonner.tsx": "6fb5156a8d41a9e6",
@@ -27,7 +27,7 @@
         "src/name-button.tsx": "cfb98e785dbee514",
         "src/workspace-drag.tsx": "fe4fc742270f8b09",
         "src/workspace-search.ts": "0c335ee16999e3e2",
-        "src/use-workspaces.ts": "efd703fdee0500e2",
+        "src/use-workspaces.ts": "033d2bb905d60590",
         "src/reui/alert/alert.tsx": "6fbc9092fa023ade",
         "src/reui/badge/badge.tsx": "c7971c8866bcf780",
         "src/reui/dialog/dialog.tsx": "ae97bd0510f42943",
@@ -45,21 +45,21 @@
         "extension/drive-sync/client.js": "22cc9c2f5da5d076",
         "extension/drive-sync/local-changes.js": "1ac9add6593073a9"
       },
-      "fingerprint": "sha256:6bae646ae14cc4052a3604386dd5642067b49f146aa7c927fd66ebb1f0f44526",
+      "fingerprint": "sha256:2e4d7fa3a00afe378903b4f9ea16e28c450a6f0f9d0fb89de76ff779c3b11e9e",
       "inputs": {
         "src/workspace-browser.tsx#*": "02eb077f6aaa11ab",
         "pkg:react": "f4529719455f2af2",
         "pkg:lucide-react": "8a8fa59d685b83f3",
-        "src/panel.tsx#*": "9776d0468a2deddf",
+        "src/panel.tsx#*": "316d0e20d23e81aa",
         "pkg:react-dom": "66ded9db8574c039",
-        "extension/worker.js#*": "d3f7750ed49c5f77",
+        "extension/worker.js#*": "ab17ffc1cc9120b7",
         "extension/workspace-catalog.js#*": "62b91594ae776e43",
         "src/reui/accordion/accordion.tsx#*": "f13e96e908a286c1",
         "pkg:@radix-ui/react-accordion": "345d5f346a535cae",
         "src/reui/button/button.tsx#*": "3762d12acbdf25c9",
         "src/reui/dropdown-menu/dropdown-menu.tsx#*": "19eee92bbb32df73",
         "pkg:@radix-ui/react-dropdown-menu": "a0b441c3f5647da3",
-        "src/reui/empty-state/empty-state.tsx#*": "246f53963e28b0eb",
+        "src/reui/empty-state/empty-state.tsx#*": "c3159f8e66868702",
         "src/reui/search-field/search-field.tsx#*": "c107f44e4346b5ad",
         "src/reui/skeleton/skeleton.tsx#*": "22727c86613f6e15",
         "src/reui/sonner/sonner.tsx#*": "6fb5156a8d41a9e6",
@@ -73,7 +73,7 @@
         "src/workspace-drag.tsx#*": "fe4fc742270f8b09",
         "pkg:@atlaskit/pragmatic-drag-and-drop": "d2c00d8100e62825",
         "src/workspace-search.ts#*": "0c335ee16999e3e2",
-        "src/use-workspaces.ts#*": "efd703fdee0500e2",
+        "src/use-workspaces.ts#*": "033d2bb905d60590",
         "src/reui/alert/alert.tsx#*": "6fbc9092fa023ade",
         "src/reui/badge/badge.tsx#*": "c7971c8866bcf780",
         "src/reui/dialog/dialog.tsx#*": "ae97bd0510f42943",
@@ -94,105 +94,103 @@
       },
       "signals": {},
       "uncommittedFiles": [
-        "extension/worker.js",
-        "extension/workspace-catalog.js",
-        "src/inline-name-editor.tsx",
-        "src/name-button.tsx",
-        "src/panel.tsx",
-        "src/reui/accordion/accordion.tsx",
-        "src/use-workspaces.ts",
-        "src/workspace-browser.tsx",
-        "src/workspace-drag.tsx",
-        "src/workspace-search.ts"
+        "src/use-workspaces.ts"
       ]
     },
     "evidence": [
       {
-        "command": "node --test --test-name-pattern='buscar y filtrar|plegado explícito|sección plegada' tests/workspace-sections.test.mjs",
-        "durationMs": 4352,
-        "exitCode": 0,
-        "kind": "test",
-        "outcome": "pass",
-        "outputSha256": "af248eee5e0127f871737a1fc7e4e4ded320809cd7f0a893bde88cfa84f34d76",
-        "recordedAt": "2026-12-21T14:09:20.575Z",
-        "source": "witnessed",
-        "summary": "exit code 0"
-      },
-      {
         "kind": "measurement",
         "outcome": "measured",
-        "recordedAt": "2026-12-21T14:09:31.144Z",
+        "recordedAt": "2026-12-21T14:53:37.261Z",
         "source": "attested",
-        "summary": "Se conserva el acordeón compartido y se incorporan los controles de creación y plegado sin nuevas dependencias.",
+        "summary": "La detección de compatibilidad y la recarga reutilizan EmptyState y Button. La compilación suma 484 bytes y conserva el CSS.",
         "tool": "Playwright, Chromium y Node.js",
         "metric": "Peso combinado del JavaScript y CSS del panel en bytes",
-        "before": "488796",
-        "after": "492676",
-        "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+        "before": "492676",
+        "after": "493160",
+        "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
       },
       {
         "kind": "measurement",
         "outcome": "measured",
-        "recordedAt": "2026-12-21T14:09:31.216Z",
+        "recordedAt": "2026-12-21T14:53:37.375Z",
         "source": "attested",
-        "summary": "El incremento corresponde a los controles y encabezados de las secciones.",
+        "summary": "El panel con un proceso compatible conserva la cantidad de elementos.",
         "tool": "Playwright, Chromium y Node.js",
         "metric": "Elementos del panel con todas las secciones abiertas",
-        "before": "644",
+        "before": "675",
         "after": "675",
-        "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+        "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
       },
       {
         "kind": "measurement",
         "outcome": "measured",
-        "recordedAt": "2026-12-21T14:09:31.288Z",
+        "recordedAt": "2026-12-21T14:53:37.491Z",
         "source": "attested",
         "summary": "Al buscar se muestra solo la sección con coincidencias.",
         "tool": "Playwright, Chromium y Node.js",
         "metric": "Elementos del panel al buscar un solo espacio",
-        "before": "98",
+        "before": "106",
         "after": "106",
-        "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+        "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
       },
       {
         "kind": "measurement",
         "outcome": "measured",
-        "recordedAt": "2026-12-21T14:09:31.359Z",
+        "recordedAt": "2026-12-21T14:53:37.625Z",
         "source": "attested",
-        "summary": "La versión anterior siempre mostraba los treinta espacios. Plegar diez elimina sus filas del árbol.",
+        "summary": "En ambas versiones plegar diez espacios elimina sus filas del árbol.",
         "tool": "Playwright, Chromium y Node.js",
         "metric": "Elementos visibles y ocultos del DOM al plegar Clientes",
-        "before": "644",
+        "before": "504",
         "after": "504",
-        "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+        "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
       },
       {
         "kind": "measurement",
         "outcome": "measured",
-        "recordedAt": "2026-12-21T14:09:31.435Z",
+        "recordedAt": "2026-12-21T14:53:37.753Z",
         "source": "attested",
         "summary": "El catálogo se guarda localmente, sin leer de nuevo las ventanas al plegar.",
         "tool": "Playwright, Chromium y Node.js",
         "metric": "Solicitudes HTTP externas del panel",
         "before": "0",
         "after": "0",
-        "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+        "conditions": "Base 0dbf8fe y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+      },
+      {
+        "command": "node --test --test-name-pattern='panel actualizado|buscar y filtrar|plegado explícito|sección plegada' tests/workspace-sections.test.mjs",
+        "durationMs": 6598,
+        "exitCode": 0,
+        "kind": "test",
+        "outcome": "pass",
+        "outputSha256": "d2669c5b8d5e938ac6c03e3a7bbc71a8f1e873bce124a39da08249fbef33aae1",
+        "recordedAt": "2026-12-21T14:53:52.455Z",
+        "source": "witnessed",
+        "summary": "exit code 0"
       }
     ],
     "limitations": [],
     "mode": "full",
     "pendingChecks": [],
-    "recordedAt": "2026-12-21T14:10:21.688Z",
+    "recordedAt": "2026-12-21T14:53:57.620Z",
     "result": "verified",
-    "runId": "20261221T140843Z-792a5a",
+    "runId": "20261221T145317Z-b4c15b",
     "scope": {
-      "decision": "full",
+      "decision": "incremental",
       "reasons": [
-        "no previous coverage: the whole unit is analyzed"
+        "1 relevant change(s) since the verified run"
       ],
-      "relevantChangesAtBegin": [],
+      "relevantChangesAtBegin": [
+        {
+          "change": "modified",
+          "key": "src/use-workspaces.ts#*",
+          "reason": "file tracked as a whole: load cannot be classified"
+        }
+      ],
       "suggestedScope": [
-        "measure the complete flow panel.workspace-sections before and after, same build, data and throttling; median of 3 for noisy metrics"
+        "measure the complete flow panel.workspace-sections: before = the first revision that contains the last measured code (it was recorded over uncommitted changes on top of 4179a66faae6, which does not include them), or the revision without the new load, after = working tree",
+        "src/use-workspaces.ts (whole file) — file tracked as a whole: load cannot be classified"
       ]
     },
     "skill": {
@@ -215,7 +213,7 @@
       "name": "measured-performance-optimization",
       "version": "1.8.0"
     },
-    "summary": "En Chromium con treinta espacios se midieron el tamaño de los recursos, el costo en elementos del panel y las solicitudes externas. Plegar diez espacios redujo el árbol de 675 a 504 elementos.",
-    "report": "runs/20261221T140843Z-792a5a.json"
+    "summary": "El panel mantiene la misma cantidad de elementos en la lista, la búsqueda y la sección plegada. La verificación usa la lectura del catálogo ya existente, con 484 bytes adicionales de JavaScript y sin solicitudes HTTP adicionales.",
+    "report": "runs/20261221T145317Z-b4c15b.json"
   }
 }

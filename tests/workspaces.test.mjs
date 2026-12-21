@@ -53,18 +53,34 @@ async function openSavedSpace(panel, name) {
   await panel.getByRole("button", { name: `Abrir ${name}, Guardado, 0 pestañas`, exact: true }).press("Enter");
 }
 
+/** Sirve páginas navegables sin depender del DNS ni de las páginas de error de Chromium. */
+async function startTestWebsite(testContext) {
+  const website = createServer((request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end("<title>Pestaña de prueba</title><label>Borrador <input></label>");
+  });
+  await new Promise((ready) => website.listen(0, "127.0.0.1", ready));
+  testContext.after(async () => {
+    website.closeAllConnections();
+    await new Promise((done) => website.close(done));
+  });
+  return `http://127.0.0.1:${website.address().port}`;
+}
+
+async function waitForNavigation(panel, tabId, url) {
+  return until(async () => {
+    const tab = await panel.evaluate((id) => chrome.tabs.get(id), tabId);
+    return tab.url === url && tab.status === "complete" && !tab.pendingUrl && tab;
+  }, "La pestaña de prueba no completó la navegación");
+}
+
 test("creates, tracks, moves, closes, imports and restores spaces in Chromium", { timeout: 90_000 }, async (testContext) => {
   const extension = await mkdtemp(resolve(tmpdir(), "next-desk-extension-"));
   testContext.after(() => rm(extension, { recursive: true, force: true }));
   await cp(resolve(import.meta.dirname, "../extension"), extension, { recursive: true });
   await writeManifest(extension);
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-"));
-  const website = createServer((request, response) => {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end("<title>Pestaña de prueba</title><label>Borrador <input></label>");
-  });
-  await new Promise((ready) => website.listen(0, "127.0.0.1", ready));
-  const origin = `http://127.0.0.1:${website.address().port}`;
+  const origin = await startTestWebsite(testContext);
   let context;
   const pageErrors = [];
 
@@ -92,6 +108,8 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     assert.equal(await panel.title(), "Next Desk");
     await panel.getByRole("heading", { name: "Tus espacios", level: 1 }).waitFor();
     assert.equal(await panel.getByRole("heading", { name: "Next Desk" }).count(), 0);
+    await panel.getByText("Creá un espacio", { exact: false }).waitFor();
+    await panel.getByRole("button", { name: "Opciones de Nuevo espacio", exact: true }).waitFor();
     for (const colorScheme of ["light", "dark"]) {
       await panel.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await until(() => panel.evaluate((scheme) => document.documentElement.dataset.theme === scheme, colorScheme),
@@ -112,7 +130,6 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
         foreground: colorScheme === "dark" ? "rgb(147, 239, 208)" : "rgb(8, 108, 73)",
       });
     }
-    await panel.getByText("Creá un espacio", { exact: false }).waitFor();
     assert.equal(await panel.getByRole("button", { name: "Copia de seguridad" }).count(), 0);
     await openSettings(panel);
     const synchronization = panel.getByRole("button", { name: "Sincronización con Google Drive" });
@@ -364,8 +381,6 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     assert.deepEqual(pageErrors, []);
   } finally {
     await context?.close();
-    website.closeAllConnections();
-    await new Promise((done) => website.close(done));
     await rm(profile, { recursive: true, force: true });
   }
 });
@@ -464,7 +479,8 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
   }
 });
 
-test("keeps a named workspace tab first among unpinned tabs, updates it on rename, and keeps the user's tabs", { timeout: 45_000 }, async () => {
+test("keeps a named workspace tab first among unpinned tabs, updates it on rename, and keeps the user's tabs", { timeout: 45_000 }, async (testContext) => {
+  const origin = await startTestWebsite(testContext);
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-pinned-tab-"));
   let context;
   try {
@@ -495,9 +511,10 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
     assert.equal(anchor.pinned, false);
     assert.equal(anchor.index, 0);
 
-    const otherTab = await panel.evaluate(async (windowId) => {
-      return chrome.tabs.create({ windowId, url: "https://example.test/work", pinned: true, active: false });
-    }, anchor.windowId);
+    const otherTab = await panel.evaluate(({ windowId, url }) =>
+      chrome.tabs.create({ windowId, url, pinned: true, active: false }),
+    { windowId: anchor.windowId, url: `${origin}/work` });
+    await waitForNavigation(panel, otherTab.id, `${origin}/work`);
     await panel.evaluate((id) => chrome.tabs.update(id, { pinned: true }), anchor.id);
     await until(async () => (await getWorkspaceTabs()).some((tab) => tab.id === anchor.id && !tab.pinned && tab.index === 1),
       "The workspace tab was not unpinned and returned after the pinned site");
@@ -515,15 +532,15 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
       return tabs.length === 1 && !tabs[0].pinned && tabs[0].index === 1;
     }, "The duplicate workspace tab was not consolidated");
     const [toNavigate] = await getWorkspaceTabs();
-    const replacementUrl = "https://example.test/from-workspace-tab";
+    const replacementUrl = `${origin}/from-workspace-tab`;
     await panel.evaluate(({ tabId, url }) => chrome.tabs.update(tabId, { url }),
       { tabId: toNavigate.id, url: replacementUrl });
+    const navigated = await waitForNavigation(panel, toNavigate.id, replacementUrl);
     const afterNavigation = await until(async () => {
       const tabs = await getWorkspaceTabs();
       return tabs.length === 1 && tabs[0].id !== toNavigate.id && !tabs[0].pinned && tabs[0].index === 1 && tabs[0];
     }, "Navigating away did not replace the workspace tab");
-    const navigated = await panel.evaluate((id) => chrome.tabs.get(id), toNavigate.id);
-    assert.equal(navigated.pendingUrl || navigated.url, replacementUrl);
+    assert.equal(navigated.url, replacementUrl);
     assert.equal(navigated.windowId, anchor.windowId);
 
     await panel.evaluate((id) => chrome.tabs.move(id, { index: 2 }), afterNavigation.id);
@@ -536,18 +553,19 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
       return tabs.length === 1 && tabs[0].id !== afterNavigation.id && !tabs[0].pinned && tabs[0].index === 1 && tabs[0];
     }, "The closed workspace tab was not replaced");
 
-    const foreignWindow = await panel.evaluate(async (id) => {
-      const window = await chrome.windows.create({ url: "https://example.test/separate", focused: false });
+    const separateUrl = `${origin}/separate`;
+    const foreignWindow = await panel.evaluate(async ({ id, url }) => {
+      const window = await chrome.windows.create({ url, focused: false });
       await chrome.tabs.move(id, { windowId: window.id, index: 0 });
       return window.id;
-    }, replacement.id);
+    }, { id: replacement.id, url: separateUrl });
     await until(async () => {
       const tabs = await getWorkspaceTabs();
       return tabs.length === 1 && tabs[0].windowId === anchor.windowId && !tabs[0].pinned && tabs[0].index === 1;
     }, "Moving the workspace tab into a foreign window left an orphan or lost the original tab");
-    assert.equal(await panel.evaluate(async (windowId) =>
-      (await chrome.tabs.query({ windowId })).some((tab) => (tab.pendingUrl || tab.url) === "https://example.test/separate"),
-    foreignWindow), true);
+    assert.equal(await panel.evaluate(async ({ windowId, url }) =>
+      (await chrome.tabs.query({ windowId })).some((tab) => (tab.pendingUrl || tab.url) === url),
+    { windowId: foreignWindow, url: separateUrl }), true);
 
     await panel.getByRole("button", { name: "Acciones para Trabajo & planificación" }).click();
     await panel.getByRole("menuitem", { name: "Eliminar espacio" }).click();
@@ -931,7 +949,8 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
   }
 });
 
-test("guarda ediciones al salir, descarta altas y permite buscar y recorrer destinos", { timeout: 35_000 }, async () => {
+test("guarda ediciones al salir, descarta altas y permite buscar y recorrer destinos", { timeout: 35_000 }, async (testContext) => {
+  const origin = await startTestWebsite(testContext);
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-navigation-"));
   let context;
   try {
@@ -1006,11 +1025,12 @@ test("guarda ediciones al salir, descarta altas y permite buscar y recorrer dest
     await panel.getByText("F2", { exact: true }).waitFor();
     await shortcuts.press("Escape");
     await search.waitFor();
-    await panel.evaluate(async () => {
-      const { id } = await chrome.windows.getCurrent();
-      const tab = await chrome.tabs.create({ active: false, url: "https://example.test/" });
-      await chrome.storage.session.set({ [`moveTabRequest:${id}`]: { tabId: tab.id } });
-    });
+    const tabUrl = `${origin}/lectura`;
+    const source = await panel.evaluate((url) => chrome.tabs.create({ active: false, url }), tabUrl);
+    await waitForNavigation(panel, source.id, tabUrl);
+    await panel.evaluate(({ windowId, tabId }) =>
+      chrome.storage.session.set({ [`moveTabRequest:${windowId}`]: { tabId } }),
+    { windowId: source.windowId, tabId: source.id });
     const destination = panel.getByRole("searchbox", { name: "Buscar destino" });
     await destination.fill("musica");
     const dialog = panel.getByRole("dialog");
@@ -1019,9 +1039,13 @@ test("guarda ediciones al salir, descarta altas y permite buscar y recorrer dest
     await destination.press("Escape");
     await dialog.getByRole("button", { name: "Lectura" }).waitFor();
     await destination.fill("lectura");
+    await dialog.getByRole("button", { name: "Música" }).waitFor({ state: "hidden" });
     await destination.press("Enter");
     await dialog.waitFor({ state: "hidden" });
     await panel.getByRole("button", { name: /Abrir Lectura, Abierto/ }).waitFor();
+    const moved = await panel.evaluate((id) => chrome.tabs.get(id), source.id);
+    assert.notEqual(moved.windowId, source.windowId);
+    assert.equal(moved.url, tabUrl);
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });

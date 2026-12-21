@@ -6,17 +6,17 @@
   "verified": {
     "baseline": {
       "analyzer": "file-level/1",
-      "branch": "feature/collapsible-workspace-sections",
-      "commit": "9b8d6f34f218ecbae193a266788d2eee55dc5a76",
+      "branch": "feature/recargar-next-desk-al-actualizar",
+      "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
       "files": {
         "src/workspace-browser.tsx": "02eb077f6aaa11ab",
-        "src/panel.tsx": "9776d0468a2deddf",
-        "extension/worker.js": "d3f7750ed49c5f77",
+        "src/panel.tsx": "316d0e20d23e81aa",
+        "extension/worker.js": "ab17ffc1cc9120b7",
         "extension/workspace-catalog.js": "62b91594ae776e43",
         "src/reui/accordion/accordion.tsx": "f13e96e908a286c1",
         "src/reui/button/button.tsx": "3762d12acbdf25c9",
         "src/reui/dropdown-menu/dropdown-menu.tsx": "19eee92bbb32df73",
-        "src/reui/empty-state/empty-state.tsx": "246f53963e28b0eb",
+        "src/reui/empty-state/empty-state.tsx": "c3159f8e66868702",
         "src/reui/search-field/search-field.tsx": "c107f44e4346b5ad",
         "src/reui/skeleton/skeleton.tsx": "22727c86613f6e15",
         "src/reui/sonner/sonner.tsx": "6fb5156a8d41a9e6",
@@ -27,7 +27,7 @@
         "src/name-button.tsx": "cfb98e785dbee514",
         "src/workspace-drag.tsx": "fe4fc742270f8b09",
         "src/workspace-search.ts": "0c335ee16999e3e2",
-        "src/use-workspaces.ts": "efd703fdee0500e2",
+        "src/use-workspaces.ts": "033d2bb905d60590",
         "src/reui/alert/alert.tsx": "6fbc9092fa023ade",
         "src/reui/badge/badge.tsx": "c7971c8866bcf780",
         "src/reui/dialog/dialog.tsx": "ae97bd0510f42943",
@@ -45,21 +45,21 @@
         "extension/drive-sync/client.js": "22cc9c2f5da5d076",
         "extension/drive-sync/local-changes.js": "1ac9add6593073a9"
       },
-      "fingerprint": "sha256:6bae646ae14cc4052a3604386dd5642067b49f146aa7c927fd66ebb1f0f44526",
+      "fingerprint": "sha256:2e4d7fa3a00afe378903b4f9ea16e28c450a6f0f9d0fb89de76ff779c3b11e9e",
       "inputs": {
         "src/workspace-browser.tsx#*": "02eb077f6aaa11ab",
         "pkg:react": "f4529719455f2af2",
         "pkg:lucide-react": "8a8fa59d685b83f3",
-        "src/panel.tsx#*": "9776d0468a2deddf",
+        "src/panel.tsx#*": "316d0e20d23e81aa",
         "pkg:react-dom": "66ded9db8574c039",
-        "extension/worker.js#*": "d3f7750ed49c5f77",
+        "extension/worker.js#*": "ab17ffc1cc9120b7",
         "extension/workspace-catalog.js#*": "62b91594ae776e43",
         "src/reui/accordion/accordion.tsx#*": "f13e96e908a286c1",
         "pkg:@radix-ui/react-accordion": "345d5f346a535cae",
         "src/reui/button/button.tsx#*": "3762d12acbdf25c9",
         "src/reui/dropdown-menu/dropdown-menu.tsx#*": "19eee92bbb32df73",
         "pkg:@radix-ui/react-dropdown-menu": "a0b441c3f5647da3",
-        "src/reui/empty-state/empty-state.tsx#*": "246f53963e28b0eb",
+        "src/reui/empty-state/empty-state.tsx#*": "c3159f8e66868702",
         "src/reui/search-field/search-field.tsx#*": "c107f44e4346b5ad",
         "src/reui/skeleton/skeleton.tsx#*": "22727c86613f6e15",
         "src/reui/sonner/sonner.tsx#*": "6fb5156a8d41a9e6",
@@ -73,7 +73,7 @@
         "src/workspace-drag.tsx#*": "fe4fc742270f8b09",
         "pkg:@atlaskit/pragmatic-drag-and-drop": "d2c00d8100e62825",
         "src/workspace-search.ts#*": "0c335ee16999e3e2",
-        "src/use-workspaces.ts#*": "efd703fdee0500e2",
+        "src/use-workspaces.ts#*": "033d2bb905d60590",
         "src/reui/alert/alert.tsx#*": "6fbc9092fa023ade",
         "src/reui/badge/badge.tsx#*": "c7971c8866bcf780",
         "src/reui/dialog/dialog.tsx#*": "ae97bd0510f42943",
@@ -94,34 +94,25 @@
       },
       "signals": {},
       "uncommittedFiles": [
-        "extension/worker.js",
-        "extension/workspace-catalog.js",
-        "src/inline-name-editor.tsx",
-        "src/name-button.tsx",
-        "src/panel.tsx",
-        "src/reui/accordion/accordion.tsx",
-        "src/use-workspaces.ts",
-        "src/workspace-browser.tsx",
-        "src/workspace-drag.tsx",
-        "src/workspace-search.ts"
+        "src/use-workspaces.ts"
       ]
     },
     "evidence": [
       {
         "kind": "review",
         "outcome": "pass",
-        "recordedAt": "2026-12-21T14:09:15.501Z",
+        "recordedAt": "2026-12-21T14:53:38.129Z",
         "source": "attested",
-        "summary": "El plegado anticipa la preferencia y la revierte si falla la escritura. El worker serializa cambios explícitos. El panel reconcilia desde storage y rechaza lecturas antiguas. Crear, asignar y capturar requieren confirmación. Borrar el destino bloquea el alta sin perder el borrador. Se verificaron concurrencia, cancelación, cuota agotada y reintento sin duplicados."
+        "summary": "La lectura más reciente determina la compatibilidad. La lista de acciones se separa del catálogo local. Recargar requiere confirmación mediante el botón y evita enviar órdenes incompatibles. Se mantienen la reversión del plegado y el reintento de las altas ante un fallo de escritura."
       },
       {
         "command": "node --test tests/workspace-sections.test.mjs",
-        "durationMs": 7379,
+        "durationMs": 11839,
         "exitCode": 0,
         "kind": "test",
         "outcome": "pass",
-        "outputSha256": "58eb461dc20b8b5018ac9f5c4e83f28c3a160b86a5681282c7b5b16616a933d4",
-        "recordedAt": "2026-12-21T14:09:16.153Z",
+        "outputSha256": "21a2a68a363a206a6c40d30fc72324d86bd2396605e3138d160a48dfa0484984",
+        "recordedAt": "2026-12-21T14:53:45.781Z",
         "source": "witnessed",
         "summary": "exit code 0"
       }
@@ -129,17 +120,23 @@
     "limitations": [],
     "mode": "full",
     "pendingChecks": [],
-    "recordedAt": "2026-12-21T14:10:21.552Z",
+    "recordedAt": "2026-12-21T14:53:57.496Z",
     "result": "verified",
-    "runId": "20261221T140843Z-5fe616",
+    "runId": "20261221T145316Z-c9156a",
     "scope": {
-      "decision": "full",
+      "decision": "incremental",
       "reasons": [
-        "no previous coverage: the whole unit is analyzed"
+        "1 relevant change(s) since the verified run"
       ],
-      "relevantChangesAtBegin": [],
+      "relevantChangesAtBegin": [
+        {
+          "change": "modified",
+          "key": "src/use-workspaces.ts#*",
+          "reason": "file tracked as a whole: lifecycle impact cannot be classified"
+        }
+      ],
       "suggestedScope": [
-        "whole unit panel.workspace-sections: inventory every read, mutation and long-running operation, classify each mutation (optimistic, pending-first or server-confirmed) and review its transitions, concurrency, rollback and reconciliation"
+        "src/use-workspaces.ts (whole file) — every operation in the file: class, concurrency, rollback and reconciliation"
       ]
     },
     "skill": {
@@ -155,7 +152,7 @@
       "name": "optimistic-action-mutations",
       "version": "1.3.0"
     },
-    "summary": "Se comprobó que solo se anticipa el plegado, que una escritura fallida lo revierte y que el alta requiere confirmación y admite reintentos sin duplicar espacios.",
-    "report": "runs/20261221T140843Z-5fe616.json"
+    "summary": "El panel detecta las operaciones admitidas sin guardar metadatos en el catálogo ni anticipar la recarga. Las escrituras fallidas conservan el reintento sin duplicaciones.",
+    "report": "runs/20261221T145316Z-c9156a.json"
   }
 }

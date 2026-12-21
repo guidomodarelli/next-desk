@@ -6,17 +6,17 @@
   "verified": {
     "baseline": {
       "analyzer": "file-level/1",
-      "branch": "feature/collapsible-workspace-sections",
-      "commit": "9b8d6f34f218ecbae193a266788d2eee55dc5a76",
+      "branch": "feature/recargar-next-desk-al-actualizar",
+      "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
       "files": {
         "src/workspace-browser.tsx": "02eb077f6aaa11ab",
-        "src/panel.tsx": "9776d0468a2deddf",
-        "extension/worker.js": "d3f7750ed49c5f77",
+        "src/panel.tsx": "316d0e20d23e81aa",
+        "extension/worker.js": "ab17ffc1cc9120b7",
         "extension/workspace-catalog.js": "62b91594ae776e43",
         "src/reui/accordion/accordion.tsx": "f13e96e908a286c1",
         "src/reui/button/button.tsx": "3762d12acbdf25c9",
         "src/reui/dropdown-menu/dropdown-menu.tsx": "19eee92bbb32df73",
-        "src/reui/empty-state/empty-state.tsx": "246f53963e28b0eb",
+        "src/reui/empty-state/empty-state.tsx": "c3159f8e66868702",
         "src/reui/search-field/search-field.tsx": "c107f44e4346b5ad",
         "src/reui/skeleton/skeleton.tsx": "22727c86613f6e15",
         "src/reui/sonner/sonner.tsx": "6fb5156a8d41a9e6",
@@ -27,7 +27,7 @@
         "src/name-button.tsx": "cfb98e785dbee514",
         "src/workspace-drag.tsx": "fe4fc742270f8b09",
         "src/workspace-search.ts": "0c335ee16999e3e2",
-        "src/use-workspaces.ts": "efd703fdee0500e2",
+        "src/use-workspaces.ts": "033d2bb905d60590",
         "src/reui/alert/alert.tsx": "6fbc9092fa023ade",
         "src/reui/badge/badge.tsx": "c7971c8866bcf780",
         "src/reui/dialog/dialog.tsx": "ae97bd0510f42943",
@@ -61,21 +61,21 @@
         "extension/drive-sync/local-changes.js": "1ac9add6593073a9",
         "src/reui/input/input.module.css": "be50f620935f2fd8"
       },
-      "fingerprint": "sha256:13403299ab11fc893662dc434dc5bce2a699268bba97b742a73f6cbc4572de64",
+      "fingerprint": "sha256:49f72811e6b74e7f47c11022c8c807d1e8bc09326e4d08eeb521579337f3907e",
       "inputs": {
         "src/workspace-browser.tsx#*": "02eb077f6aaa11ab",
         "pkg:react": "f4529719455f2af2",
         "pkg:lucide-react": "8a8fa59d685b83f3",
-        "src/panel.tsx#*": "9776d0468a2deddf",
+        "src/panel.tsx#*": "316d0e20d23e81aa",
         "pkg:react-dom": "66ded9db8574c039",
-        "extension/worker.js#*": "d3f7750ed49c5f77",
+        "extension/worker.js#*": "ab17ffc1cc9120b7",
         "extension/workspace-catalog.js#*": "62b91594ae776e43",
         "src/reui/accordion/accordion.tsx#*": "f13e96e908a286c1",
         "pkg:@radix-ui/react-accordion": "345d5f346a535cae",
         "src/reui/button/button.tsx#*": "3762d12acbdf25c9",
         "src/reui/dropdown-menu/dropdown-menu.tsx#*": "19eee92bbb32df73",
         "pkg:@radix-ui/react-dropdown-menu": "a0b441c3f5647da3",
-        "src/reui/empty-state/empty-state.tsx#*": "246f53963e28b0eb",
+        "src/reui/empty-state/empty-state.tsx#*": "c3159f8e66868702",
         "src/reui/search-field/search-field.tsx#*": "c107f44e4346b5ad",
         "src/reui/skeleton/skeleton.tsx#*": "22727c86613f6e15",
         "src/reui/sonner/sonner.tsx#*": "6fb5156a8d41a9e6",
@@ -89,7 +89,7 @@
         "src/workspace-drag.tsx#*": "fe4fc742270f8b09",
         "pkg:@atlaskit/pragmatic-drag-and-drop": "d2c00d8100e62825",
         "src/workspace-search.ts#*": "0c335ee16999e3e2",
-        "src/use-workspaces.ts#*": "efd703fdee0500e2",
+        "src/use-workspaces.ts#*": "033d2bb905d60590",
         "src/reui/alert/alert.tsx#*": "6fbc9092fa023ade",
         "src/reui/badge/badge.tsx#*": "c7971c8866bcf780",
         "src/reui/dialog/dialog.tsx#*": "ae97bd0510f42943",
@@ -125,63 +125,57 @@
         "src/reui/input/input.module.css#*": "be50f620935f2fd8"
       },
       "uncommittedFiles": [
-        "extension/worker.js",
-        "extension/workspace-catalog.js",
-        "src/inline-name-editor.tsx",
-        "src/name-button.tsx",
-        "src/panel.css",
-        "src/panel.tsx",
-        "src/reui/accordion/accordion.module.css",
-        "src/reui/accordion/accordion.tsx",
-        "src/reui/tooltip/tooltip.module.css",
-        "src/use-workspaces.ts",
-        "src/workspace-browser.tsx",
-        "src/workspace-drag.tsx",
-        "src/workspace-search.ts"
+        "src/use-workspaces.ts"
       ]
     },
     "evidence": [
       {
         "command": "node --test tests/workspace-sections.test.mjs tests/ui-density.test.mjs",
-        "durationMs": 8400,
+        "durationMs": 16412,
         "exitCode": 0,
         "kind": "test",
         "outcome": "pass",
-        "outputSha256": "068936a8d4707d39b167f13664d4e677fe20a304e9f936b5bc5fad9cec37f4dc",
-        "recordedAt": "2026-12-21T14:09:08.707Z",
+        "outputSha256": "e37f7c221dafa3225459ebefbc2a66ca3b06d479d7bddc775cdebbf31e62cfef",
+        "recordedAt": "2026-12-21T14:53:33.804Z",
         "source": "witnessed",
         "summary": "exit code 0"
       },
       {
         "kind": "review",
         "outcome": "pass",
-        "recordedAt": "2026-12-21T14:09:15.352Z",
+        "recordedAt": "2026-12-21T14:53:37.925Z",
         "source": "attested",
-        "summary": "Se revisaron carga, lista vacía, secciones abiertas y plegadas, resultados filtrados y sin coincidencias, edición y cancelación, destino eliminado y falta de espacio. El encabezado indica cantidad y expansión, el editor muestra el error junto al nombre y el foco vuelve al control de origen."
+        "summary": "Antes de habilitar el panel se comprueban todas las acciones del catálogo declaradas por el proceso de fondo. La antigüedad de los datos locales no interviene. Se revisaron la carga, la recuperación y la disponibilidad de las acciones después de reabrir el panel."
       },
       {
         "kind": "browser",
         "outcome": "pass",
-        "recordedAt": "2026-12-21T14:09:15.426Z",
+        "recordedAt": "2026-12-21T14:53:38.025Z",
         "source": "attested",
-        "summary": "Extensión instalada en perfil temporal. Panel a 320, 350, 768 y 1280 px sin desborde. Se recorrieron los modos claro y oscuro, búsqueda, plegado, alta, navegación por teclado y preferencia de movimiento reducido. axe-core no detectó infracciones en los cuatro estados finales revisados.",
+        "summary": "La carpeta se actualizó sobre 0.4.0 sin cambiar el número de versión. Se comprobó el foco mediante Tab, el botón a 280 y 320 píxeles, la ausencia de desborde y accesibilidad en ambos temas. Tras recargar, General conservó el plegado y los espacios.",
         "tool": "Chromium con Playwright y axe-core"
       }
     ],
     "limitations": [],
     "mode": "full",
     "pendingChecks": [],
-    "recordedAt": "2026-12-21T14:10:21.418Z",
+    "recordedAt": "2026-12-21T14:53:57.370Z",
     "result": "verified",
-    "runId": "20261221T140842Z-85291d",
+    "runId": "20261221T145316Z-191e2c",
     "scope": {
-      "decision": "full",
+      "decision": "incremental",
       "reasons": [
-        "no previous coverage: the whole unit is analyzed"
+        "1 relevant change(s) since the verified run"
       ],
-      "relevantChangesAtBegin": [],
+      "relevantChangesAtBegin": [
+        {
+          "change": "modified",
+          "key": "src/use-workspaces.ts#*",
+          "reason": "visible or interactive code changed"
+        }
+      ],
       "suggestedScope": [
-        "whole unit panel.workspace-sections: state matrix of every region (loading, empty, data, error, partial, no permission), feedback channel per event, copy and browser walk-through"
+        "src/use-workspaces.ts (whole file) — behavior of this code in every state of the unit that uses it"
       ]
     },
     "skill": {
@@ -198,7 +192,7 @@
       "name": "ui-ux-flow-patterns",
       "version": "1.7.0"
     },
-    "summary": "Se probaron el plegado persistente y temporal, el alta, la cancelación y la eliminación concurrente en Chromium con teclado y arrastre.",
-    "report": "runs/20261221T140842Z-85291d.json"
+    "summary": "El panel identifica una versión anterior del proceso de fondo y ofrece recargarla. Se comprobó el título principal, el foco con teclado y la conservación de espacios y plegado en Chromium.",
+    "report": "runs/20261221T145316Z-191e2c.json"
   }
 }
