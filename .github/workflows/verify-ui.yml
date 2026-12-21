@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,10 +14,14 @@ jobs:
     name: Tipos, compilación y pruebas
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
+      version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
@@ -26,3 +31,84 @@ jobs:
       - run: pnpm check
       - run: pnpm build
       - run: pnpm test
+      - name: Verificar la versión y preparar el ZIP público
+        id: package
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync } from "node:fs";
+          import { buildArchive, checkBuild } from "./scripts/store/package.mjs";
+
+          const { version, increased } = checkBuild(process.cwd(), process.env.BEFORE);
+          buildArchive(process.cwd(), process.env.RUNNER_TEMP + "/next-desk.zip");
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nincreased=${increased}\n`);
+          JS
+          unzip -tq "$RUNNER_TEMP/next-desk.zip"
+      - name: Conservar el paquete verificado
+        id: archive
+        if: >-
+          github.repository == 'guidomodarelli/next-desk' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && steps.package.outputs.increased == 'true'))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: next-desk-${{ steps.package.outputs.version }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/next-desk.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  store:
+    name: Chrome Web Store
+    needs: verify
+    if: >-
+      github.repository == 'guidomodarelli/next-desk' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.verify.outputs.artifact != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: chrome-web-store-${{ github.event_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify.outputs.artifact }}
+          path: ${{ runner.temp }}/package
+          digest-mismatch: error
+      - name: Comprobar el manifiesto del ZIP
+        run: |
+          unzip -p "$RUNNER_TEMP/package/next-desk.zip" manifest.json > "$RUNNER_TEMP/manifest.json"
+          jq -S . manifest.template.json > "$RUNNER_TEMP/expected.json"
+          jq -S . "$RUNNER_TEMP/manifest.json" > "$RUNNER_TEMP/actual.json"
+          cmp "$RUNNER_TEMP/expected.json" "$RUNNER_TEMP/actual.json"
+      - name: Obtener acceso temporal a la tienda
+        id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_lifetime: 600s
+          access_token_scopes: >-
+            ${{ github.event_name == 'push' && 'https://www.googleapis.com/auth/chromewebstore' ||
+            'https://www.googleapis.com/auth/chromewebstore.readonly' }}
+      - name: Consultar la tienda y enviar a revisión solo en un push de versión
+        env:
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+          CWS_TOKEN: ${{ steps.google.outputs.access_token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: node scripts/store/github-actions.mjs
