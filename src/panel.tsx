@@ -272,7 +272,7 @@ function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onCopy, 
 }
 
 function Panel() {
-  const { workspaces, catalog, loading, listError, refresh, request } = useWorkspaces();
+  const { workspaces, catalog, loading, requiresReload, listError, refresh, request } = useWorkspaces();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchReset, setSearchReset] = useState(0);
   const [workspaceDraft, setWorkspaceDraft] = useState<WorkspaceDraft | null>(null);
@@ -477,6 +477,14 @@ function Panel() {
     return perform(() => request<WorkspaceActionResult>(type, { id: workspace.id, ...payload }),
       (result) => result.recovery ? undefined : successText,
       { inDialog, afterSuccess: handleResult });
+  }
+
+  if (requiresReload) {
+    return <main className="panel">
+      <EmptyState titleAs="h1" title="Terminá de actualizar Next Desk"
+        description="Recargá la extensión y volvé a abrir el panel. Tus espacios se conservan."
+        action={<Button onClick={() => chrome.runtime.reload()}>Recargar extensión</Button>} />
+    </main>;
   }
 
   return <main className="panel">

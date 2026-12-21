@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { emptyCatalog, WORKSPACE_CATALOG_KEY } from "../extension/workspace-catalog.js";
+import { CATALOG_ACTION, emptyCatalog, WORKSPACE_CATALOG_KEY } from "../extension/workspace-catalog.js";
 import { BINDINGS_KEY, MESSAGE, STORAGE_KEY } from "../extension/workspace-model.js";
 
 export interface Workspace {
@@ -28,12 +28,14 @@ export interface Catalog {
 }
 
 type WorkerResponse<Result> = { result: Result; error?: never } | { error: string; result?: never };
+type CatalogResponse = Catalog & { supportedActions?: string[] };
 
 /** Reads the window-scoped workspace list and discards stale responses when storage changes. */
 export function useWorkspaces() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [catalog, setCatalog] = useState<Catalog>(emptyCatalog);
   const [loading, setLoading] = useState(true);
+  const [requiresReload, setRequiresReload] = useState(false);
   const [listError, setListError] = useState("");
   const requestVersion = useRef(0);
   const catalogVersion = useRef(0);
@@ -55,11 +57,12 @@ export function useWorkspaces() {
     const version = ++requestVersion.current;
     const catalogAtStart = catalogVersion.current;
     try {
-      const [next, nextCatalog] = await Promise.all([
+      const [next, { supportedActions, ...nextCatalog }] = await Promise.all([
         request<Workspace[]>(MESSAGE.LIST),
-        request<Catalog>(MESSAGE.CATALOG),
+        request<CatalogResponse>(MESSAGE.CATALOG),
       ]);
       if (version !== requestVersion.current) return;
+      setRequiresReload(!supportedActions?.includes(CATALOG_ACTION.SET_EXPANDED));
       setWorkspaces(next);
       if (catalogAtStart === catalogVersion.current) setCatalog(nextCatalog);
       setListError("");
@@ -89,5 +92,5 @@ export function useWorkspaces() {
     };
   }, [refresh]);
 
-  return { workspaces, catalog, loading, listError, refresh, request };
+  return { workspaces, catalog, loading, requiresReload, listError, refresh, request };
 }

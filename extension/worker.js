@@ -438,7 +438,11 @@ async function listWorkspaceTabs(workspace, windowId) {
 }
 
 async function dispatch(message) {
-  if (message.type === MESSAGE.CATALOG) return getCatalog();
+  if (message.type === MESSAGE.CATALOG) {
+    // El panel puede actualizarse antes que el proceso de fondo. Las acciones son
+    // propias de este proceso, independientes de la antigüedad del catálogo guardado.
+    return { ...await getCatalog(), supportedActions: Object.values(CATALOG_ACTION) };
+  }
   if (message.type === MESSAGE.UPDATE_CATALOG) {
     const command = message.command ?? {};
     // Plegar una sección solo requiere el catálogo, sin leer pestañas ni vínculos de ventanas.
