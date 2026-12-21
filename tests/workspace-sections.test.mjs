@@ -396,8 +396,10 @@ test("la última intención prevalece al alternar nombre y teclado en dos panele
   await toggle.press("Space");
   await page.waitForFunction(async (id) =>
     (await chrome.storage.local.get("workspaceCatalog")).workspaceCatalog.expanded[id] === true, sectionId);
-  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
-  assert.equal(await otherToggle.getAttribute("aria-expanded"), "true");
+  // La escritura se confirma antes de que cada panel procese el evento de almacenamiento.
+  for (const panel of [page, other]) {
+    await panel.getByRole("button", { name: "Clientes", exact: true, expanded: true }).waitFor();
+  }
 
   assert.equal(await clickSectionName(toggle, "Clientes"), "false");
   await other.getByRole("button", { name: "Clientes", exact: true, expanded: false }).waitFor();
