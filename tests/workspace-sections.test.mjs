@@ -334,6 +334,7 @@ test("el plegado explícito de General es idempotente y el alta global vuelve a 
   await button(/^Abrir Agenda,/).waitFor({ state: "hidden" });
   const before = await readState();
   assert.equal(before.workspaceCatalog.expanded[GENERAL_SECTION], false);
+  assert.equal(Object.hasOwn(before.workspaceCatalog, "supportedActions"), false);
   assert.match((await send({ ...command, expanded: "false" })).error, /No se pudo organizar/);
   assert.deepEqual(await readState(), before);
   await button("Nuevo espacio").click();

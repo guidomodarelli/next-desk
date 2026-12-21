@@ -29,6 +29,7 @@ export interface Catalog {
 
 type WorkerResponse<Result> = { result: Result; error?: never } | { error: string; result?: never };
 type CatalogResponse = Catalog & { supportedActions?: string[] };
+const requiredCatalogActions = Object.values(CATALOG_ACTION);
 
 /** Reads the window-scoped workspace list and discards stale responses when storage changes. */
 export function useWorkspaces() {
@@ -62,7 +63,7 @@ export function useWorkspaces() {
         request<CatalogResponse>(MESSAGE.CATALOG),
       ]);
       if (version !== requestVersion.current) return;
-      setRequiresReload(!supportedActions?.includes(CATALOG_ACTION.SET_EXPANDED));
+      setRequiresReload(!requiredCatalogActions.every((action) => supportedActions?.includes(action)));
       setWorkspaces(next);
       if (catalogAtStart === catalogVersion.current) setCatalog(nextCatalog);
       setListError("");

@@ -1,0 +1,81 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/recargar-next-desk-al-actualizar",
+    "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
+    "fingerprint": "sha256:49f72811e6b74e7f47c11022c8c807d1e8bc09326e4d08eeb521579337f3907e",
+    "uncommittedFiles": [
+      "src/use-workspaces.ts"
+    ],
+    "fileCount": 51,
+    "inputCount": 60
+  },
+  "evidence": [
+    {
+      "command": "node --test tests/workspace-sections.test.mjs tests/ui-density.test.mjs",
+      "durationMs": 16412,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "e37f7c221dafa3225459ebefbc2a66ca3b06d479d7bddc775cdebbf31e62cfef",
+      "recordedAt": "2026-12-21T14:53:33.804Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    },
+    {
+      "kind": "review",
+      "outcome": "pass",
+      "recordedAt": "2026-12-21T14:53:37.925Z",
+      "source": "attested",
+      "summary": "Antes de habilitar el panel se comprueban todas las acciones del catálogo declaradas por el proceso de fondo. La antigüedad de los datos locales no interviene. Se revisaron la carga, la recuperación y la disponibilidad de las acciones después de reabrir el panel."
+    },
+    {
+      "kind": "browser",
+      "outcome": "pass",
+      "recordedAt": "2026-12-21T14:53:38.025Z",
+      "source": "attested",
+      "summary": "La carpeta se actualizó sobre 0.4.0 sin cambiar el número de versión. Se comprobó el foco mediante Tab, el botón a 280 y 320 píxeles, la ausencia de desborde y accesibilidad en ambos temas. Tras recargar, General conservó el plegado y los espacios.",
+      "tool": "Chromium con Playwright y axe-core"
+    }
+  ],
+  "limitations": [],
+  "mode": "full",
+  "pendingChecks": [],
+  "recordedAt": "2026-12-21T14:53:57.370Z",
+  "result": "verified",
+  "runId": "20261221T145316Z-191e2c",
+  "scope": {
+    "decision": "incremental",
+    "reasons": [
+      "1 relevant change(s) since the verified run"
+    ],
+    "relevantChangesAtBegin": [
+      {
+        "change": "modified",
+        "key": "src/use-workspaces.ts#*",
+        "reason": "visible or interactive code changed"
+      }
+    ],
+    "suggestedScope": [
+      "src/use-workspaces.ts (whole file) — behavior of this code in every state of the unit that uses it"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "3293ab8cea9b9bd3",
+      "references/feedback-channels.md": "aa0394882f505308",
+      "references/flow-catalog.md": "404b43c7dafd5dbf",
+      "references/sources.md": "1508d07e1a7625da",
+      "references/state-matrix.md": "6fc7a7e6c359c710",
+      "references/system-status.md": "00e82fb3ffea38c2",
+      "references/validation-feedback.md": "3e4fb5d227cacfbd"
+    },
+    "definitionHash": "sha256:6fe49b85f7111c1a6023a66d306bb94bdbb83b963e87b3f43ae4d53353517443",
+    "name": "ui-ux-flow-patterns",
+    "version": "1.7.0"
+  },
+  "summary": "El panel identifica una versión anterior del proceso de fondo y ofrece recargarla. Se comprobó el título principal, el foco con teclado y la conservación de espacios y plegado en Chromium.",
+  "schemaVersion": 1,
+  "startedAt": "2026-12-21T14:53:16.580Z",
+  "unitId": "panel.workspace-sections"
+}

@@ -2,12 +2,9 @@
   "baseline": {
     "analyzer": "file-level/1",
     "branch": "feature/recargar-next-desk-al-actualizar",
-    "commit": "4179a66faae6f1d75a91a52fd3d7b8cc08df74e4",
-    "fingerprint": "sha256:97b2b08d061ed5ae24d4f7bd1a73371756c6b613abff85e5e99afccdac1cd764",
+    "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
+    "fingerprint": "sha256:2e4d7fa3a00afe378903b4f9ea16e28c450a6f0f9d0fb89de76ff779c3b11e9e",
     "uncommittedFiles": [
-      "extension/worker.js",
-      "src/panel.tsx",
-      "src/reui/empty-state/empty-state.tsx",
       "src/use-workspaces.ts"
     ],
     "fileCount": 35,
@@ -17,18 +14,18 @@
     {
       "kind": "review",
       "outcome": "pass",
-      "recordedAt": "2026-12-21T14:50:12.281Z",
+      "recordedAt": "2026-12-21T14:53:38.129Z",
       "source": "attested",
-      "summary": "Una respuesta anterior del catálogo no puede invalidar la última lectura. La información de compatibilidad se separa del estado local. Recargar requiere una acción explícita y evita enviar acciones incompatibles. Se conservan el retroceso ante fallos y el reintento de las altas."
+      "summary": "La lectura más reciente determina la compatibilidad. La lista de acciones se separa del catálogo local. Recargar requiere confirmación mediante el botón y evita enviar órdenes incompatibles. Se mantienen la reversión del plegado y el reintento de las altas ante un fallo de escritura."
     },
     {
       "command": "node --test tests/workspace-sections.test.mjs",
-      "durationMs": 15821,
+      "durationMs": 11839,
       "exitCode": 0,
       "kind": "test",
       "outcome": "pass",
-      "outputSha256": "b7d004d4983754f13698f929521249fe187213877590eb953144179d69b87bac",
-      "recordedAt": "2026-12-21T14:50:28.783Z",
+      "outputSha256": "21a2a68a363a206a6c40d30fc72324d86bd2396605e3138d160a48dfa0484984",
+      "recordedAt": "2026-12-21T14:53:45.781Z",
       "source": "witnessed",
       "summary": "exit code 0"
     }
@@ -36,30 +33,15 @@
   "limitations": [],
   "mode": "full",
   "pendingChecks": [],
-  "recordedAt": "2026-12-21T14:50:54.837Z",
+  "recordedAt": "2026-12-21T14:53:57.496Z",
   "result": "verified",
-  "runId": "20261221T144943Z-9c7c68",
+  "runId": "20261221T145316Z-c9156a",
   "scope": {
     "decision": "incremental",
     "reasons": [
-      "4 relevant change(s) since the verified run"
+      "1 relevant change(s) since the verified run"
     ],
     "relevantChangesAtBegin": [
-      {
-        "change": "modified",
-        "key": "extension/worker.js#*",
-        "reason": "file tracked as a whole: lifecycle impact cannot be classified"
-      },
-      {
-        "change": "modified",
-        "key": "src/panel.tsx#*",
-        "reason": "file tracked as a whole: lifecycle impact cannot be classified"
-      },
-      {
-        "change": "modified",
-        "key": "src/reui/empty-state/empty-state.tsx#*",
-        "reason": "file tracked as a whole: lifecycle impact cannot be classified"
-      },
       {
         "change": "modified",
         "key": "src/use-workspaces.ts#*",
@@ -67,9 +49,6 @@
       }
     ],
     "suggestedScope": [
-      "extension/worker.js (whole file) — every operation in the file: class, concurrency, rollback and reconciliation",
-      "src/panel.tsx (whole file) — every operation in the file: class, concurrency, rollback and reconciliation",
-      "src/reui/empty-state/empty-state.tsx (whole file) — every operation in the file: class, concurrency, rollback and reconciliation",
       "src/use-workspaces.ts (whole file) — every operation in the file: class, concurrency, rollback and reconciliation"
     ]
   },
@@ -88,6 +67,6 @@
   },
   "summary": "El panel detecta las operaciones admitidas sin guardar metadatos en el catálogo ni anticipar la recarga. Las escrituras fallidas conservan el reintento sin duplicaciones.",
   "schemaVersion": 1,
-  "startedAt": "2026-12-21T14:49:43.582Z",
+  "startedAt": "2026-12-21T14:53:16.892Z",
   "unitId": "panel.workspace-sections"
 }
