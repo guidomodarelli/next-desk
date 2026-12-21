@@ -6,10 +6,10 @@
   "verified": {
     "baseline": {
       "analyzer": "file-level/1",
-      "branch": "feature/recargar-next-desk-al-actualizar",
-      "commit": "607b0ef6b647fecadd54aef21bbd7deab216d0a2",
+      "branch": "feature/plegado-inmediato-de-secciones",
+      "commit": "c68a8530d980d1662b79a748e407102c69e93729",
       "files": {
-        "src/workspace-browser.tsx": "02eb077f6aaa11ab",
+        "src/workspace-browser.tsx": "d60d32eaa7df04fd",
         "src/panel.tsx": "316d0e20d23e81aa",
         "extension/worker.js": "ab17ffc1cc9120b7",
         "extension/workspace-catalog.js": "62b91594ae776e43",
@@ -24,7 +24,7 @@
         "extension/workspace-model.js": "5a6de4f050a5d154",
         "src/result-navigation.ts": "7a84dca6d07a079b",
         "src/inline-name-editor.tsx": "285a3c1708c88a0f",
-        "src/name-button.tsx": "cfb98e785dbee514",
+        "src/name-button.tsx": "488b31fa1c3b78cc",
         "src/workspace-drag.tsx": "fe4fc742270f8b09",
         "src/workspace-search.ts": "0c335ee16999e3e2",
         "src/use-workspaces.ts": "033d2bb905d60590",
@@ -61,9 +61,9 @@
         "extension/drive-sync/local-changes.js": "1ac9add6593073a9",
         "src/reui/input/input.module.css": "be50f620935f2fd8"
       },
-      "fingerprint": "sha256:49f72811e6b74e7f47c11022c8c807d1e8bc09326e4d08eeb521579337f3907e",
+      "fingerprint": "sha256:a12aa27e32d751ca3c75b19782ea572151cea4551892621f0eabb49673384330",
       "inputs": {
-        "src/workspace-browser.tsx#*": "02eb077f6aaa11ab",
+        "src/workspace-browser.tsx#*": "d60d32eaa7df04fd",
         "pkg:react": "f4529719455f2af2",
         "pkg:lucide-react": "8a8fa59d685b83f3",
         "src/panel.tsx#*": "316d0e20d23e81aa",
@@ -85,7 +85,7 @@
         "extension/workspace-model.js#*": "5a6de4f050a5d154",
         "src/result-navigation.ts#*": "7a84dca6d07a079b",
         "src/inline-name-editor.tsx#*": "285a3c1708c88a0f",
-        "src/name-button.tsx#*": "cfb98e785dbee514",
+        "src/name-button.tsx#*": "488b31fa1c3b78cc",
         "src/workspace-drag.tsx#*": "fe4fc742270f8b09",
         "pkg:@atlaskit/pragmatic-drag-and-drop": "d2c00d8100e62825",
         "src/workspace-search.ts#*": "0c335ee16999e3e2",
@@ -125,57 +125,65 @@
         "src/reui/input/input.module.css#*": "be50f620935f2fd8"
       },
       "uncommittedFiles": [
-        "src/use-workspaces.ts"
+        "src/name-button.tsx",
+        "src/workspace-browser.tsx"
       ]
     },
     "evidence": [
       {
         "command": "node --test tests/workspace-sections.test.mjs tests/ui-density.test.mjs",
-        "durationMs": 16412,
+        "durationMs": 14479,
         "exitCode": 0,
         "kind": "test",
         "outcome": "pass",
-        "outputSha256": "e37f7c221dafa3225459ebefbc2a66ca3b06d479d7bddc775cdebbf31e62cfef",
-        "recordedAt": "2026-12-21T14:53:33.804Z",
+        "outputSha256": "bed778c7ea8451f7ecebb7092f8a547a2715f0d4cb137bfa001d6ae19792f9f6",
+        "recordedAt": "2026-12-21T15:14:07.604Z",
         "source": "witnessed",
         "summary": "exit code 0"
       },
       {
         "kind": "review",
         "outcome": "pass",
-        "recordedAt": "2026-12-21T14:53:37.925Z",
+        "recordedAt": "2026-12-21T15:15:34.569Z",
         "source": "attested",
-        "summary": "Antes de habilitar el panel se comprueban todas las acciones del catálogo declaradas por el proceso de fondo. La antigüedad de los datos locales no interviene. Se revisaron la carga, la recuperación y la disponibilidad de las acciones después de reabrir el panel."
+        "summary": "Las secciones editables adelantan el plegado, conservan la posibilidad de cambiar el nombre y confirman al perder el foco o salir del panel. Se comprobó que General, la flecha y el teclado conservan la activación inmediata. Si se agota la cuota, la lista vuelve al estado anterior."
       },
       {
         "kind": "browser",
         "outcome": "pass",
-        "recordedAt": "2026-12-21T14:53:38.025Z",
+        "recordedAt": "2026-12-21T15:15:34.639Z",
         "source": "attested",
-        "summary": "La carpeta se actualizó sobre 0.4.0 sin cambiar el número de versión. Se comprobó el foco mediante Tab, el botón a 280 y 320 píxeles, la ausencia de desborde y accesibilidad en ambos temas. Tras recargar, General conservó el plegado y los espacios.",
+        "summary": "Con Chrome a 280 y 320 píxeles, ambos temas y movimiento reducido se mantuvieron el foco, la expansión accesible y el ancho del panel. Se revisaron las mismas advertencias de axe-core sobre el contador y el estado que en la base. Se conservan los nombres explícitos y la descripción de cantidad.",
         "tool": "Chromium con Playwright y axe-core"
       }
     ],
     "limitations": [],
     "mode": "full",
     "pendingChecks": [],
-    "recordedAt": "2026-12-21T14:53:57.370Z",
+    "recordedAt": "2026-12-21T15:15:34.862Z",
     "result": "verified",
-    "runId": "20261221T145316Z-191e2c",
+    "runId": "20261221T151344Z-6a31a2",
     "scope": {
       "decision": "incremental",
       "reasons": [
-        "1 relevant change(s) since the verified run"
+        "baseline commit is not an ancestor of HEAD (rebase or branch switch): compared by content fingerprints",
+        "2 relevant change(s) since the verified run"
       ],
       "relevantChangesAtBegin": [
         {
           "change": "modified",
-          "key": "src/use-workspaces.ts#*",
+          "key": "src/name-button.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/workspace-browser.tsx#*",
           "reason": "visible or interactive code changed"
         }
       ],
       "suggestedScope": [
-        "src/use-workspaces.ts (whole file) — behavior of this code in every state of the unit that uses it"
+        "src/name-button.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/workspace-browser.tsx (whole file) — behavior of this code in every state of the unit that uses it"
       ]
     },
     "skill": {
@@ -192,7 +200,7 @@
       "name": "ui-ux-flow-patterns",
       "version": "1.7.0"
     },
-    "summary": "El panel identifica una versión anterior del proceso de fondo y ofrece recargarla. Se comprobó el título principal, el foco con teclado y la conservación de espacios y plegado en Chromium.",
-    "report": "runs/20261221T145316Z-191e2c.json"
+    "summary": "El nombre de la sección muestra el cambio en el primer cuadro. Se probaron clic simple y doble, flecha, contador, teclado, cambio de foco, recarga, dos paneles y reversión con almacenamiento lleno.",
+    "report": "runs/20261221T151344Z-6a31a2.json"
   }
 }

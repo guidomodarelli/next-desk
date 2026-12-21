@@ -1,0 +1,89 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/plegado-inmediato-de-secciones",
+    "commit": "c68a8530d980d1662b79a748e407102c69e93729",
+    "fingerprint": "sha256:a12aa27e32d751ca3c75b19782ea572151cea4551892621f0eabb49673384330",
+    "uncommittedFiles": [
+      "src/name-button.tsx",
+      "src/workspace-browser.tsx"
+    ],
+    "fileCount": 51,
+    "inputCount": 60
+  },
+  "evidence": [
+    {
+      "command": "node --test tests/workspace-sections.test.mjs tests/ui-density.test.mjs",
+      "durationMs": 14479,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "bed778c7ea8451f7ecebb7092f8a547a2715f0d4cb137bfa001d6ae19792f9f6",
+      "recordedAt": "2026-12-21T15:14:07.604Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    },
+    {
+      "kind": "review",
+      "outcome": "pass",
+      "recordedAt": "2026-12-21T15:15:34.569Z",
+      "source": "attested",
+      "summary": "Las secciones editables adelantan el plegado, conservan la posibilidad de cambiar el nombre y confirman al perder el foco o salir del panel. Se comprobó que General, la flecha y el teclado conservan la activación inmediata. Si se agota la cuota, la lista vuelve al estado anterior."
+    },
+    {
+      "kind": "browser",
+      "outcome": "pass",
+      "recordedAt": "2026-12-21T15:15:34.639Z",
+      "source": "attested",
+      "summary": "Con Chrome a 280 y 320 píxeles, ambos temas y movimiento reducido se mantuvieron el foco, la expansión accesible y el ancho del panel. Se revisaron las mismas advertencias de axe-core sobre el contador y el estado que en la base. Se conservan los nombres explícitos y la descripción de cantidad.",
+      "tool": "Chromium con Playwright y axe-core"
+    }
+  ],
+  "limitations": [],
+  "mode": "full",
+  "pendingChecks": [],
+  "recordedAt": "2026-12-21T15:15:34.862Z",
+  "result": "verified",
+  "runId": "20261221T151344Z-6a31a2",
+  "scope": {
+    "decision": "incremental",
+    "reasons": [
+      "baseline commit is not an ancestor of HEAD (rebase or branch switch): compared by content fingerprints",
+      "2 relevant change(s) since the verified run"
+    ],
+    "relevantChangesAtBegin": [
+      {
+        "change": "modified",
+        "key": "src/name-button.tsx#*",
+        "reason": "visible or interactive code changed"
+      },
+      {
+        "change": "modified",
+        "key": "src/workspace-browser.tsx#*",
+        "reason": "visible or interactive code changed"
+      }
+    ],
+    "suggestedScope": [
+      "src/name-button.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+      "src/workspace-browser.tsx (whole file) — behavior of this code in every state of the unit that uses it"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "3293ab8cea9b9bd3",
+      "references/feedback-channels.md": "aa0394882f505308",
+      "references/flow-catalog.md": "404b43c7dafd5dbf",
+      "references/sources.md": "1508d07e1a7625da",
+      "references/state-matrix.md": "6fc7a7e6c359c710",
+      "references/system-status.md": "00e82fb3ffea38c2",
+      "references/validation-feedback.md": "3e4fb5d227cacfbd"
+    },
+    "definitionHash": "sha256:6fe49b85f7111c1a6023a66d306bb94bdbb83b963e87b3f43ae4d53353517443",
+    "name": "ui-ux-flow-patterns",
+    "version": "1.7.0"
+  },
+  "summary": "El nombre de la sección muestra el cambio en el primer cuadro. Se probaron clic simple y doble, flecha, contador, teclado, cambio de foco, recarga, dos paneles y reversión con almacenamiento lleno.",
+  "schemaVersion": 1,
+  "startedAt": "2026-12-21T15:13:44.908Z",
+  "unitId": "panel.workspace-sections"
+}

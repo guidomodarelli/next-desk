@@ -52,6 +52,19 @@ async function openPanel(testContext, installation = extension) {
 
 const focused = (locator) => locator.evaluate((element) => element === document.activeElement);
 
+/** Registra lo que muestra el primer cuadro del clic sin fijar un límite de tiempo para el equipo de CI. */
+async function clickSectionName(toggle, name) {
+  await toggle.evaluate((control) => {
+    window.firstSectionFrame = new Promise((resolve) => {
+      control.addEventListener("click", () => {
+        requestAnimationFrame(() => resolve(control.getAttribute("aria-expanded")));
+      }, { once: true });
+    });
+  });
+  await toggle.getByText(name, { exact: true }).click();
+  return toggle.evaluate(() => window.firstSectionFrame);
+}
+
 test("un panel actualizado permite recargar el fondo de 0.4.0 y plegar General sin perder espacios", async (testContext) => {
   // Usamos el proceso de fondo publicado para comprobar la incompatibilidad con mensajes reales.
   if (spawnSync("git", ["cat-file", "-e", RELEASE_040]).status !== 0 &&
@@ -344,6 +357,100 @@ test("el plegado explícito de General es idempotente y el alta global vuelve a 
   assert.equal((await readState()).workspaceCatalog.expanded[GENERAL_SECTION], true);
 });
 
+test("el nombre pliega y abre en el primer cuadro, incluso si se recarga o se busca enseguida", async (testContext) => {
+  const { page, button, search, createSection, confirmName, readState } = await openPanel(testContext);
+  await createSection("Clientes");
+  await button("Nuevo espacio en Clientes").click();
+  await confirmName("Estudio Sur");
+  const toggle = button("Clientes");
+  const client = button(/^Abrir Estudio Sur,/);
+  const sectionId = (await readState()).workspaceCatalog.sections[0].id;
+
+  assert.equal(await clickSectionName(toggle, "Clientes"), "false");
+  assert.equal(await client.isVisible(), false);
+  await page.reload();
+  await page.getByRole("button", { name: "Clientes", exact: true, expanded: false }).waitFor();
+  assert.equal((await readState()).workspaceCatalog.expanded[sectionId], false);
+
+  assert.equal(await clickSectionName(toggle, "Clientes"), "true");
+  assert.equal(await client.isVisible(), true);
+  await search.fill("Sur");
+  await client.waitFor();
+  await search.clear();
+  await page.reload();
+  await client.waitFor();
+  assert.equal((await readState()).workspaceCatalog.expanded[sectionId], true);
+});
+
+test("la última intención prevalece al alternar nombre y teclado en dos paneles", async (testContext) => {
+  const { context, page, button, createSection, readState } = await openPanel(testContext);
+  await createSection("Clientes");
+  const sectionId = (await readState()).workspaceCatalog.sections[0].id;
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const toggle = button("Clientes");
+  const otherToggle = button("Clientes", other);
+  await otherToggle.waitFor();
+
+  assert.equal(await clickSectionName(toggle, "Clientes"), "false");
+  await toggle.press("Space");
+  await page.waitForFunction(async (id) =>
+    (await chrome.storage.local.get("workspaceCatalog")).workspaceCatalog.expanded[id] === true, sectionId);
+  // La escritura se confirma antes de que cada panel procese el evento de almacenamiento.
+  for (const panel of [page, other]) {
+    await panel.getByRole("button", { name: "Clientes", exact: true, expanded: true }).waitFor();
+  }
+
+  assert.equal(await clickSectionName(toggle, "Clientes"), "false");
+  await other.getByRole("button", { name: "Clientes", exact: true, expanded: false }).waitFor();
+  await otherToggle.press("Space");
+  await page.getByRole("button", { name: "Clientes", exact: true, expanded: true }).waitFor();
+  assert.equal((await readState()).workspaceCatalog.expanded[sectionId], true);
+});
+
+test("al pulsar la flecha o el contador se conserva el plegado hasta completar el segundo clic", async (testContext) => {
+  const { page, button, createSection, readState } = await openPanel(testContext);
+  await createSection("Clientes");
+  const toggle = button("Clientes");
+  const sectionId = (await readState()).workspaceCatalog.sections[0].id;
+
+  for (const target of [toggle.locator("svg"), toggle.getByText("0", { exact: true })]) {
+    assert.equal(await clickSectionName(toggle, "Clientes"), "false");
+    await target.hover();
+    await page.mouse.down();
+    // Dejar pasar un cuadro entre presionar y soltar expone una reversión prematura del primer clic.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Clientes", exact: true, expanded: true }).waitFor();
+    await page.waitForFunction(async (id) =>
+      (await chrome.storage.local.get("workspaceCatalog")).workspaceCatalog.expanded[id] === true, sectionId);
+  }
+});
+
+test("el doble clic permite renombrar sin guardar el plegado de una sección abierta o cerrada", async (testContext) => {
+  const { page, button, createSection, sectionName, readState } = await openPanel(testContext);
+  await createSection("Clientes");
+  const toggle = button("Clientes");
+  for (const expanded of [true, false]) {
+    if (!expanded) {
+      await toggle.press("Space");
+      await page.waitForFunction(async () => {
+        const { workspaceCatalog } = await chrome.storage.local.get("workspaceCatalog");
+        return workspaceCatalog.expanded[workspaceCatalog.sections[0].id] === false;
+      });
+    }
+    const before = await readState();
+    await toggle.getByText("Clientes", { exact: true }).dblclick();
+    await sectionName.press("Escape");
+    await page.getByRole("button", { name: "Clientes", exact: true, expanded }).waitFor();
+    assert.ok(await focused(toggle));
+    await page.reload();
+    await toggle.waitFor();
+    assert.deepEqual(await readState(), before);
+  }
+});
+
 test("un fallo de escritura revierte el plegado y permite reintentar el alta sin duplicarla", async (testContext) => {
   const { page, button, draft, createSection, readState } = await openPanel(testContext);
   await createSection("Clientes");
@@ -354,7 +461,7 @@ test("un fallo de escritura revierte el plegado y permite reintentar el alta sin
     await chrome.storage.local.set({ padding: "x".repeat(remaining - 20) });
   });
 
-  await button("Clientes").press("Space");
+  assert.equal(await clickSectionName(button("Clientes"), "Clientes"), "false");
   await page.getByText("No se pudo guardar el estado de la sección. Volvé a intentarlo.").waitFor();
   await page.getByRole("button", { name: "Clientes", exact: true, expanded: true }).waitFor();
   assert.deepEqual(await readState(), before);
