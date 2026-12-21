@@ -58,6 +58,17 @@ pnpm test
 
 La compilación deja los archivos del panel en `extension/assets`. En cada PR, la CI ejecuta tipos, compilación y pruebas. Chromium mide Inter, alturas, padding, radio y jerarquía en el panel real. El grafo del bundle detecta imports de primitivas de interfaz fuera de los componentes compartidos. La prueba carga la extensión en un perfil temporal y comprueba la creación, la navegación por teclado, el enfoque de espacios, el traslado de pestañas, el respaldo y la revinculación de ventanas tras reiniciar.
 
+## Publicar en Chrome Web Store
+
+Para publicar una actualización de [Next Desk](https://chromewebstore.google.com/detail/next-desk/oanjbcgkegjeppefnikbijciddgmfihb), aumentá `version` en `manifest.template.json` e integrá el cambio en `main`. Por ejemplo, pasá de `0.4.0` a `0.4.1`. Mantené `package.json` alineado por convención. El flujo toma la versión del manifiesto.
+
+[Verificación de Next Desk](https://github.com/guidomodarelli/next-desk/actions/workflows/verify-ui.yml) comprueba los tipos, compila, ejecuta las pruebas y prepara el ZIP. Cada push a `main`, incluidos los merges, compara la versión con la que había antes del push. Si aumentó, el flujo sube ese paquete a la ficha existente y lo envía a revisión. Google lo publica cuando lo aprueba. Los PR y los cambios sin aumento de versión solo se verifican.
+
+- **Comprobar el acceso.** En GitHub Actions, ejecutá el flujo manualmente sobre `main`. Prepara el mismo ZIP y consulta la versión pública con un token de solo lectura.
+- **Reintentar.** Consultá primero [el panel de Chrome](https://chrome.google.com/webstore/devconsole/). Si otra versión está en revisión, esperá a que termine y reejecutá el trabajo fallido del push original. El flujo conserva el paquete siete días y omite versiones publicadas o ya en revisión. Si Google recibió el ZIP y falló el envío, comprobá el borrador y las advertencias antes de continuar desde el panel.
+- **Permisos.** Solo el trabajo de la tienda solicita una identidad temporal de Google mediante OIDC. El proveedor restringe el acceso al repositorio, su propietario, `main`, el archivo `.github/workflows/verify-ui.yml` y los eventos de push o ejecución manual. Si movés el flujo, actualizá también esa condición en Google Cloud. La cuenta de servicio tiene acceso a todas las fichas del publicador.
+- **Configuración.** Las variables de Actions son `CWS_WORKLOAD_IDENTITY_PROVIDER`, `CWS_SERVICE_ACCOUNT`, `CWS_PUBLISHER_ID` y `CWS_EXTENSION_ID`. El ZIP público usa la plantilla sin el cliente local de Drive. El flujo excluye `.env.local` y los archivos sin versionar, salvo el manifiesto generado.
+
 ## Referencias de la decisión
 
 | Referencia | Qué aporta |
