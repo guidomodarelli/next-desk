@@ -1,4 +1,6 @@
-import { catalogAfterWorkspaceChange, emptyCatalog, updateCatalog, WORKSPACE_CATALOG_KEY } from "./workspace-catalog.js";
+import {
+  CATALOG_ACTION, WORKSPACE_CATALOG_KEY, catalogAfterWorkspaceChange, catalogForCreation, emptyCatalog, updateCatalog,
+} from "./workspace-catalog.js";
 import {
   BACKUP_FILE_LIMIT, BACKUP_VERSION, BINDINGS_KEY, MESSAGE, MOVE_REQUEST_KEY, NEW_TAB,
   RECENT_WORKSPACES_KEY, STORAGE_KEY, SWITCH_RECENT_COMMAND,
@@ -204,13 +206,9 @@ async function createWorkspace(message, workspaces, bindings) {
     throw new WorkspaceError(`Cambió el nombre sugerido. Podés usar «${name}» o ingresar otro.`);
   }
   const workspace = { id: crypto.randomUUID(), name, snapshot: EMPTY_SNAPSHOT };
-  const catalog = await getCatalog();
   const creationState = {
     ...state,
-    [WORKSPACE_CATALOG_KEY]: {
-      ...catalog,
-      activity: { ...catalog.activity, [workspace.id]: { createdAt: Date.now() } },
-    },
+    [WORKSPACE_CATALOG_KEY]: catalogForCreation(await getCatalog(), workspace.id, message.sectionId),
   };
   if (message.capture === true) {
     const window = await getNormalWindow(message.windowId);
@@ -440,6 +438,16 @@ async function listWorkspaceTabs(workspace, windowId) {
 }
 
 async function dispatch(message) {
+  if (message.type === MESSAGE.CATALOG) return getCatalog();
+  if (message.type === MESSAGE.UPDATE_CATALOG) {
+    const command = message.command ?? {};
+    // Plegar una sección solo requiere el catálogo, sin leer pestañas ni vínculos de ventanas.
+    const members = command.action === CATALOG_ACTION.SET_EXPANDED ? [] : await getWorkspaces();
+    const updated = updateCatalog(await getCatalog(), command, members);
+    await chrome.storage.local.set({ [WORKSPACE_CATALOG_KEY]: updated });
+    return {};
+  }
+
   const workspaces = await getWorkspaces();
   const bindings = await getBindings();
 
@@ -452,13 +460,6 @@ async function dispatch(message) {
         domains: savedDomains(snapshot.tabs),
         open: windowIds.has(bindings[id]), current: bindings[id] === message.windowId,
       }));
-    }
-    case MESSAGE.CATALOG:
-      return getCatalog();
-    case MESSAGE.UPDATE_CATALOG: {
-      const updated = updateCatalog(await getCatalog(), message.command ?? {}, workspaces);
-      await chrome.storage.local.set({ [WORKSPACE_CATALOG_KEY]: updated });
-      return {};
     }
     case MESSAGE.TAKE_MOVE_REQUEST:
       return takeMoveRequest(message.windowId);

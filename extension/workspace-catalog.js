@@ -7,9 +7,15 @@ export const INACTIVITY_DAYS = 30;
 export const CATALOG_SORT = Object.freeze({
   MANUAL: "manual", OPENED: "opened", UPDATED: "updated", STATUS: "status", NAME: "name",
 });
+/** Operaciones que comparten el panel y el proceso de fondo para organizar esta instalación. */
+export const CATALOG_ACTION = Object.freeze({
+  ADD_SECTION: "add-section", RENAME_SECTION: "rename-section", REMOVE_SECTION: "remove-section",
+  MOVE_SECTION: "move-section", SET_EXPANDED: "set-expanded", SORT: "sort",
+  ASSIGN: "assign", MOVE_WORKSPACE: "move-workspace", ORDER: "order",
+});
 
 export function emptyCatalog() {
-  return { sections: [], placements: {}, orders: {}, sorts: {}, activity: {} };
+  return { sections: [], placements: {}, orders: {}, sorts: {}, activity: {}, expanded: {} };
 }
 
 /** Applies the saved order and appends new members in their original order. */
@@ -38,29 +44,51 @@ function hasSection(catalog, sectionId) {
     catalog.sections.some((section) => section.id === sectionId);
 }
 
+/**
+ * Asigna el espacio en la misma escritura que lo crea. Los borradores no modifican el catálogo.
+ * @param {object} catalog Organización local vigente al confirmar el alta.
+ * @param {string} id Identificador del nuevo espacio.
+ * @param {string} [sectionId] Destino del alta, por defecto General.
+ * @returns {object} Catálogo con la sección de destino abierta y el nuevo espacio al final.
+ * @throws {WorkspaceError} Si la sección se disolvió o no admite espacios.
+ */
+export function catalogForCreation(catalog, id, sectionId = GENERAL_SECTION) {
+  if (sectionId === INACTIVE_SECTION || !hasSection(catalog, sectionId)) {
+    throw new WorkspaceError("La sección de destino ya no está disponible. Elegí otra para crear el espacio.");
+  }
+  return {
+    ...catalog,
+    placements: sectionId === GENERAL_SECTION ? catalog.placements : { ...catalog.placements, [id]: sectionId },
+    expanded: { ...catalog.expanded, [sectionId]: true },
+    activity: { ...catalog.activity, [id]: { createdAt: Date.now() } },
+  };
+}
+
 /** Updates the panel's local organization without changing a workspace snapshot. */
 export function updateCatalog(catalog, command, workspaces) {
   const { action, id, sectionId, name, sort, orderedIds, targetId, edge } = command;
-  if (action === "add-section") {
+  if (action === CATALOG_ACTION.ADD_SECTION) {
     return { ...catalog, sections: [...catalog.sections, { id: crypto.randomUUID(), name: sectionName(name) }] };
   }
-  if (action === "rename-section" || action === "remove-section") {
+  if (action === CATALOG_ACTION.RENAME_SECTION || action === CATALOG_ACTION.REMOVE_SECTION) {
     if (!catalog.sections.some((section) => section.id === sectionId)) {
       throw new WorkspaceError("Esa sección ya no está disponible.");
     }
-    if (action === "rename-section") {
+    if (action === CATALOG_ACTION.RENAME_SECTION) {
       return { ...catalog, sections: catalog.sections.map((section) =>
         section.id === sectionId ? { ...section, name: sectionName(name) } : section) };
     }
     const placements = Object.fromEntries(Object.entries(catalog.placements).filter(([, value]) => value !== sectionId));
     const orders = { ...catalog.orders };
     const sorts = { ...catalog.sorts };
+    const expanded = { ...catalog.expanded };
     delete orders[sectionId];
     delete sorts[sectionId];
-    return { ...catalog, sections: catalog.sections.filter((section) => section.id !== sectionId), placements, orders, sorts };
+    delete expanded[sectionId];
+    return { ...catalog, sections: catalog.sections.filter((section) => section.id !== sectionId), placements, orders, sorts, expanded };
   }
 
-  if (action === "move-section") {
+  if (action === CATALOG_ACTION.MOVE_SECTION) {
     const byId = new Map(catalog.sections.map((section) => [section.id, section]));
     if (!byId.has(id) || !byId.has(targetId) || id === targetId || !["before", "after"].includes(edge)) {
       throw new WorkspaceError("No se pudo cambiar el orden de las secciones.");
@@ -68,12 +96,16 @@ export function updateCatalog(catalog, command, workspaces) {
     return { ...catalog, sections: insertNear([...byId.keys()], id, targetId, edge).map((key) => byId.get(key)) };
   }
   if (!hasSection(catalog, sectionId)) throw new WorkspaceError("Esa sección ya no está disponible.");
-  if (action === "sort" && Object.values(CATALOG_SORT).includes(sort)) {
+  if (action === CATALOG_ACTION.SET_EXPANDED && typeof command.expanded === "boolean") {
+    return { ...catalog, expanded: { ...catalog.expanded, [sectionId]: command.expanded } };
+  }
+  if (action === CATALOG_ACTION.SORT && Object.values(CATALOG_SORT).includes(sort)) {
     return { ...catalog, sorts: { ...catalog.sorts, [sectionId]: sort } };
   }
 
   const workspaceIds = new Set(workspaces.map((workspace) => workspace.id));
-  if ((action === "assign" || action === "move-workspace") && workspaceIds.has(id) && sectionId !== INACTIVE_SECTION) {
+  if ((action === CATALOG_ACTION.ASSIGN || action === CATALOG_ACTION.MOVE_WORKSPACE) &&
+    workspaceIds.has(id) && sectionId !== INACTIVE_SECTION) {
     const placements = { ...catalog.placements };
     if (sectionId === GENERAL_SECTION) delete placements[id];
     else placements[id] = sectionId;
@@ -88,7 +120,7 @@ export function updateCatalog(catalog, command, workspaces) {
     } };
   }
 
-  if (action === "order" && Array.isArray(orderedIds) && orderedIds.length > 1 &&
+  if (action === CATALOG_ACTION.ORDER && Array.isArray(orderedIds) && orderedIds.length > 1 &&
     new Set(orderedIds).size === orderedIds.length && orderedIds.every((member) => workspaceIds.has(member))) {
     const previous = catalog.orders[sectionId] ?? [];
     const reordered = new Set(orderedIds);

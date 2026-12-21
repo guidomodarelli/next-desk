@@ -82,11 +82,20 @@ export function searchWorkspaces(index: ReturnType<typeof indexWorkspaces>, quer
   return matches;
 }
 
+/**
+ * Respeta las secciones elegidas aunque pase el plazo de inactividad.
+ * @param workspace - Espacio que se está clasificando.
+ * @param catalog - Asignaciones y fechas locales.
+ * @param now - Instante en milisegundos usado para todo el listado.
+ * @returns La sección asignada o, en su defecto, General o Sin actividad.
+ */
 export function workspaceSection(workspace: Workspace, catalog: Catalog, now: number) {
+  const assigned = catalog.placements[workspace.id];
+  if (assigned) return assigned;
   const activity = catalog.activity[workspace.id];
   const last = Math.max(activity?.openedAt ?? 0, activity?.updatedAt ?? 0);
   if (!workspace.open && last && now - last >= INACTIVITY_DAYS * DAY_MS) return INACTIVE_SECTION;
-  return catalog.placements[workspace.id] ?? GENERAL_SECTION;
+  return GENERAL_SECTION;
 }
 
 export function sortWorkspaceMatches(matches: WorkspaceMatch[], catalog: Catalog, sectionId: string, searching: boolean) {

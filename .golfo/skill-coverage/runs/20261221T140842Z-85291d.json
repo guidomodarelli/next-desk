@@ -1,0 +1,87 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/collapsible-workspace-sections",
+    "commit": "9b8d6f34f218ecbae193a266788d2eee55dc5a76",
+    "fingerprint": "sha256:13403299ab11fc893662dc434dc5bce2a699268bba97b742a73f6cbc4572de64",
+    "uncommittedFiles": [
+      "extension/worker.js",
+      "extension/workspace-catalog.js",
+      "src/inline-name-editor.tsx",
+      "src/name-button.tsx",
+      "src/panel.css",
+      "src/panel.tsx",
+      "src/reui/accordion/accordion.module.css",
+      "src/reui/accordion/accordion.tsx",
+      "src/reui/tooltip/tooltip.module.css",
+      "src/use-workspaces.ts",
+      "src/workspace-browser.tsx",
+      "src/workspace-drag.tsx",
+      "src/workspace-search.ts"
+    ],
+    "fileCount": 51,
+    "inputCount": 60
+  },
+  "evidence": [
+    {
+      "command": "node --test tests/workspace-sections.test.mjs tests/ui-density.test.mjs",
+      "durationMs": 8400,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "068936a8d4707d39b167f13664d4e677fe20a304e9f936b5bc5fad9cec37f4dc",
+      "recordedAt": "2026-12-21T14:09:08.707Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    },
+    {
+      "kind": "review",
+      "outcome": "pass",
+      "recordedAt": "2026-12-21T14:09:15.352Z",
+      "source": "attested",
+      "summary": "Se revisaron carga, lista vacía, secciones abiertas y plegadas, resultados filtrados y sin coincidencias, edición y cancelación, destino eliminado y falta de espacio. El encabezado indica cantidad y expansión, el editor muestra el error junto al nombre y el foco vuelve al control de origen."
+    },
+    {
+      "kind": "browser",
+      "outcome": "pass",
+      "recordedAt": "2026-12-21T14:09:15.426Z",
+      "source": "attested",
+      "summary": "Extensión instalada en perfil temporal. Panel a 320, 350, 768 y 1280 px sin desborde. Se recorrieron los modos claro y oscuro, búsqueda, plegado, alta, navegación por teclado y preferencia de movimiento reducido. axe-core no detectó infracciones en los cuatro estados finales revisados.",
+      "tool": "Chromium con Playwright y axe-core"
+    }
+  ],
+  "limitations": [],
+  "mode": "full",
+  "pendingChecks": [],
+  "recordedAt": "2026-12-21T14:10:21.418Z",
+  "result": "verified",
+  "runId": "20261221T140842Z-85291d",
+  "scope": {
+    "decision": "full",
+    "reasons": [
+      "no previous coverage: the whole unit is analyzed"
+    ],
+    "relevantChangesAtBegin": [],
+    "suggestedScope": [
+      "whole unit panel.workspace-sections: state matrix of every region (loading, empty, data, error, partial, no permission), feedback channel per event, copy and browser walk-through"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "3293ab8cea9b9bd3",
+      "references/feedback-channels.md": "aa0394882f505308",
+      "references/flow-catalog.md": "404b43c7dafd5dbf",
+      "references/sources.md": "1508d07e1a7625da",
+      "references/state-matrix.md": "6fc7a7e6c359c710",
+      "references/system-status.md": "00e82fb3ffea38c2",
+      "references/validation-feedback.md": "3e4fb5d227cacfbd"
+    },
+    "definitionHash": "sha256:6fe49b85f7111c1a6023a66d306bb94bdbb83b963e87b3f43ae4d53353517443",
+    "name": "ui-ux-flow-patterns",
+    "version": "1.7.0"
+  },
+  "summary": "Se probaron el plegado persistente y temporal, el alta, la cancelación y la eliminación concurrente en Chromium con teclado y arrastre.",
+  "schemaVersion": 1,
+  "startedAt": "2026-12-21T14:08:42.764Z",
+  "unitId": "panel.workspace-sections"
+}

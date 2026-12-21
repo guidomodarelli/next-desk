@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "panel.workspace-sections",
+  "kind": "ui-flow",
+  "hierarchy": {
+    "module": "Panel",
+    "page": null,
+    "section": "Tus espacios",
+    "subflow": "Agrupar, plegar y crear espacios dentro de una sección"
+  },
+  "description": "Las secciones del panel comparten el catálogo local, la búsqueda y el editor de altas.",
+  "entries": [
+    {
+      "path": "src/workspace-browser.tsx",
+      "symbol": "WorkspaceBrowser"
+    },
+    {
+      "path": "src/panel.tsx",
+      "symbol": "Panel/saveWorkspaceDraft"
+    },
+    {
+      "path": "extension/worker.js",
+      "symbol": "createWorkspace"
+    },
+    {
+      "path": "extension/workspace-catalog.js",
+      "symbol": "updateCatalog"
+    }
+  ],
+  "origin": "manual"
+}

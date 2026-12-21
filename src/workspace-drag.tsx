@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { ReactNode } from "react";
 import { draggable, dropTargetForElements, monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
+import { CATALOG_ACTION } from "../extension/workspace-catalog.js";
 
 type DropEdge = "before" | "after";
 type DragKind = "workspace" | "section";
@@ -27,11 +28,11 @@ export function useWorkspaceDrag(enabled: boolean, organize: (command: Record<st
         if (!target || typeof source.data.id !== "string") return;
         const id = source.data.id;
         if (source.data.kind === "section" && target.kind === "section" && target.id !== id) {
-          submit({ action: "move-section", id, targetId: target.id, edge: target.edge }, "Sección reordenada.");
+          submit({ action: CATALOG_ACTION.MOVE_SECTION, id, targetId: target.id, edge: target.edge }, "Sección reordenada.");
         }
         if (source.data.kind === "workspace" && target.kind !== "section" && target.id !== id) {
           submit({
-            action: "move-workspace", id, sectionId: target.sectionId,
+            action: CATALOG_ACTION.MOVE_WORKSPACE, id, sectionId: target.sectionId,
             targetId: target.kind === "workspace" ? target.id : undefined,
             edge: target.edge,
           }, "Espacio movido.");
@@ -90,7 +91,7 @@ export function DraggableSection({ id, name, enabled, custom, acceptsWorkspaces,
       element: section,
       canDrag: ({ input }) => {
         const origin = document.elementFromPoint(input.clientX, input.clientY);
-        return Boolean(origin && !origin.closest(".workspace-row, button[aria-haspopup], .inline-name-editor"));
+        return Boolean(origin && !origin.closest(".workspace-row, .workspace-section-toolbar, .inline-name-editor"));
       },
       getInitialData: () => ({ kind: "section", id }),
       onDragStart: () => { section.dataset.dragging = "true"; },

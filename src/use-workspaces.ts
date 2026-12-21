@@ -19,6 +19,8 @@ export interface WorkspaceActivity {
 
 export interface Catalog {
   sections: { id: string; name: string }[];
+  /** Las instalaciones anteriores no registraban el estado de los encabezados. */
+  expanded?: Record<string, boolean>;
   placements: Record<string, string>;
   orders: Record<string, string[]>;
   sorts: Record<string, string>;
@@ -34,6 +36,7 @@ export function useWorkspaces() {
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState("");
   const requestVersion = useRef(0);
+  const catalogVersion = useRef(0);
   const panelWindow = useRef<Promise<number | undefined> | null>(null);
 
   const request = useCallback(async <Result,>(type: string, payload: Record<string, unknown> = {}) => {
@@ -50,6 +53,7 @@ export function useWorkspaces() {
 
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
+    const catalogAtStart = catalogVersion.current;
     try {
       const [next, nextCatalog] = await Promise.all([
         request<Workspace[]>(MESSAGE.LIST),
@@ -57,7 +61,7 @@ export function useWorkspaces() {
       ]);
       if (version !== requestVersion.current) return;
       setWorkspaces(next);
-      setCatalog(nextCatalog);
+      if (catalogAtStart === catalogVersion.current) setCatalog(nextCatalog);
       setListError("");
     } catch {
       if (version === requestVersion.current) setListError("No se pudo actualizar la lista de espacios.");
@@ -67,8 +71,15 @@ export function useWorkspaces() {
   }, [request]);
 
   useEffect(() => {
-    const onChange: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes) => {
-      if (changes[STORAGE_KEY] || changes[BINDINGS_KEY] || changes[WORKSPACE_CATALOG_KEY]) void refresh();
+    const onChange: Parameters<typeof chrome.storage.onChanged.addListener>[0] = (changes, area) => {
+      // Plegar una sección ya entrega el catálogo completo. Evitá volver a leer todas las
+      // ventanas y descartar la nueva preferencia si había una lectura anterior en curso.
+      if (area === "local" && changes[WORKSPACE_CATALOG_KEY]) {
+        catalogVersion.current += 1;
+        const updated = changes[WORKSPACE_CATALOG_KEY].newValue as Catalog | undefined;
+        setCatalog(updated ?? emptyCatalog());
+      }
+      if (changes[STORAGE_KEY] || changes[BINDINGS_KEY]) void refresh();
     };
     chrome.storage.onChanged.addListener(onChange);
     void refresh();
