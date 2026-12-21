@@ -1,0 +1,153 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/plegado-inmediato-de-secciones",
+    "commit": "c68a8530d980d1662b79a748e407102c69e93729",
+    "fingerprint": "sha256:31fa22b5ac91cc71b307d56fc9a314df562fcc91862232ebdd79157360528eaa",
+    "uncommittedFiles": [
+      "src/name-button.tsx",
+      "src/workspace-browser.tsx"
+    ],
+    "fileCount": 35,
+    "inputCount": 44
+  },
+  "evidence": [
+    {
+      "command": "node --test --test-name-pattern='primer cuadro|pulsar la flecha|última intención|doble clic|fallo de escritura|plegado explícito|sección plegada' tests/workspace-sections.test.mjs",
+      "durationMs": 8439,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "fdb0328da08901c4fdc0379207a859a27e10c2f2ca5d9afa51a8739f18f7bc9f",
+      "recordedAt": "2026-12-21T15:14:29.514Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T15:15:34.094Z",
+      "source": "attested",
+      "summary": "La señal visual se anticipa al reconocimiento del doble clic.",
+      "tool": "Playwright, Chromium y MutationObserver",
+      "metric": "Clic en el nombre Clientes con tres espacios (mediana en ms hasta el cambio visible en el DOM)",
+      "before": "454.9",
+      "after": "3.9",
+      "conditions": "Comparación con c68a853, panel a 350 por 750 píxeles, extensiones compiladas en perfiles temporales. 8 alternancias de abrir y plegar en cada versión. Se midieron por separado el clic, aria-expanded, el cuadro con las filas esperadas y el evento local de guardado."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T15:15:34.164Z",
+      "source": "attested",
+      "summary": "Se reutilizan las filas que no cambiaron mientras se anticipa el plegado.",
+      "tool": "Playwright, Chromium y MutationObserver",
+      "metric": "Clic en General con 92 elementos en otra sección (mediana en ms hasta el cambio visible en el DOM)",
+      "before": "39.9",
+      "after": "5.6",
+      "conditions": "Comparación con c68a853, panel a 350 por 750 píxeles, extensiones compiladas en perfiles temporales. 8 alternancias de abrir y plegar en cada versión. Se midieron por separado el clic, aria-expanded, el cuadro con las filas esperadas y el evento local de guardado."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T15:15:34.234Z",
+      "source": "attested",
+      "summary": "En secciones extensas se conserva el costo de montar las filas que se abren.",
+      "tool": "Playwright, Chromium y MutationObserver",
+      "metric": "Clic en Clientes con cincuenta de cien espacios (mediana en ms hasta el cambio visible en el DOM)",
+      "before": "481.4",
+      "after": "18.6",
+      "conditions": "Comparación con c68a853, panel a 350 por 750 píxeles, extensiones compiladas en perfiles temporales. 8 alternancias de abrir y plegar en cada versión. Se midieron por separado el clic, aria-expanded, el cuadro con las filas esperadas y el evento local de guardado."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T15:15:34.305Z",
+      "source": "attested",
+      "summary": "Se confirmó la escritura al cabo de 850 ms. La vista se actualizó antes en todos los casos.",
+      "tool": "Playwright, Chromium y MutationObserver",
+      "metric": "Clic en Clientes con fondo demorado 850 ms (mediana en ms hasta el cambio visible en el DOM)",
+      "before": "455.6",
+      "after": "4.9",
+      "conditions": "Comparación con c68a853, panel a 350 por 750 píxeles, extensiones compiladas en perfiles temporales. 4 alternancias de abrir y plegar en cada versión. Se midieron por separado el clic, aria-expanded, el cuadro con las filas esperadas y el evento local de guardado."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T15:15:34.373Z",
+      "source": "attested",
+      "summary": "La flecha continúa actuando sin demora intencional.",
+      "tool": "Playwright, Chromium y MutationObserver",
+      "metric": "Clic en la flecha Clientes con tres espacios (mediana en ms hasta el cambio visible en el DOM)",
+      "before": "4.3",
+      "after": "4.1",
+      "conditions": "Comparación con c68a853, panel a 350 por 750 píxeles, extensiones compiladas en perfiles temporales. 8 alternancias de abrir y plegar en cada versión. Se midieron por separado el clic, aria-expanded, el cuadro con las filas esperadas y el evento local de guardado."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T15:15:34.444Z",
+      "source": "attested",
+      "summary": "El teclado conserva la activación directa que tenía antes de la mejora.",
+      "tool": "Playwright, Chromium y MutationObserver",
+      "metric": "Activar Clientes con el teclado y tres espacios (mediana en ms hasta el cambio visible en el DOM)",
+      "before": "3.9",
+      "after": "3.6",
+      "conditions": "Comparación con c68a853, panel a 350 por 750 píxeles, extensiones compiladas en perfiles temporales. 8 alternancias de abrir y plegar en cada versión. Se midieron por separado el clic, aria-expanded, el cuadro con las filas esperadas y el evento local de guardado."
+    }
+  ],
+  "limitations": [],
+  "mode": "full",
+  "pendingChecks": [],
+  "recordedAt": "2026-12-21T15:15:35.060Z",
+  "result": "verified",
+  "runId": "20261221T151345Z-2f15a9",
+  "scope": {
+    "decision": "incremental",
+    "reasons": [
+      "baseline commit is not an ancestor of HEAD (rebase or branch switch): compared by content fingerprints",
+      "2 relevant change(s) since the verified run"
+    ],
+    "relevantChangesAtBegin": [
+      {
+        "change": "modified",
+        "key": "src/name-button.tsx#*",
+        "reason": "file tracked as a whole: load cannot be classified"
+      },
+      {
+        "change": "modified",
+        "key": "src/workspace-browser.tsx#*",
+        "reason": "file tracked as a whole: load cannot be classified"
+      }
+    ],
+    "suggestedScope": [
+      "measure the complete flow panel.workspace-sections: before = the first revision that contains the last measured code (it was recorded over uncommitted changes on top of 607b0ef6b647, which does not include them), or the revision without the new load, after = working tree",
+      "src/name-button.tsx (whole file) — file tracked as a whole: load cannot be classified",
+      "src/workspace-browser.tsx (whole file) — file tracked as a whole: load cannot be classified"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "8009d7570e41afa2",
+      "references/bundle-lazy-loading.md": "687fd1107d865e9c",
+      "references/database-queries-n-plus-one.md": "ec9d1142b952aad1",
+      "references/images-fonts-scripts.md": "693a7bf147c99358",
+      "references/incremental-sweep-jobs.md": "c5c8e71bdba2e4a9",
+      "references/large-lists-dom.md": "8c39b8868ea4dc47",
+      "references/main-thread-long-tasks.md": "1b4d1e196e177f07",
+      "references/measurement-tools.md": "09a90a3ad362375e",
+      "references/memory-leaks.md": "c4b83fb18b23d59b",
+      "references/react-doctor-react-scan.md": "eac78118d89eb6b3",
+      "references/requests-caching.md": "e633dece788fb495",
+      "references/ssr-ttfb-streaming.md": "4af4c2c9b2ea71ef",
+      "references/unnecessary-renders.md": "286241722e646774"
+    },
+    "definitionHash": "sha256:5b37c6755ff2c070dfbea07faa90510925b8fd17a47da267f3961777c585ca28",
+    "name": "measured-performance-optimization",
+    "version": "1.8.0"
+  },
+  "summary": "Se compararon 104 interacciones por versión en Chromium. Con tres espacios la mediana desde el clic en Clientes hasta el cambio de estado bajó de 454,9 a 3,9 ms. La vista cambió antes del guardado incluso retrasándolo 850 ms.",
+  "schemaVersion": 1,
+  "startedAt": "2026-12-21T15:13:45.334Z",
+  "unitId": "panel.workspace-sections"
+}

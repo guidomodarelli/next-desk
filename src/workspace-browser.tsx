@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState } from "react";
+import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import {
   ArrowDown, ArrowDownAZ, ArrowDownWideNarrow, ArrowUp, Check, ChevronRight, CircleDot, Clock, Ellipsis,
@@ -102,6 +102,46 @@ function isEditableTarget(target: EventTarget | null) {
     Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
 }
 
+/** Al anticipar un plegado se reutilizan las filas y los menús de las demás secciones. */
+const WorkspaceSectionRows = memo(function WorkspaceSectionRows({
+  members, sectionId, groups, catalog, searching, filtering, draggingEnabled, busy, organize, renderRow,
+}: Pick<WorkspaceBrowserProps, "catalog" | "busy" | "organize" | "renderRow"> & {
+  members: WorkspaceMatch[];
+  sectionId: string;
+  groups: Section[];
+  searching: boolean;
+  filtering: boolean;
+  draggingEnabled: boolean;
+}) {
+  const entries = sortWorkspaceMatches(members, catalog, sectionId, searching);
+  const sort = catalog.sorts[sectionId] ?? CATALOG_SORT.MANUAL;
+  const ids = entries.map((entry) => entry.workspace.id);
+  return entries.map((match, index) => {
+    const assigned = catalog.placements[match.workspace.id] ?? GENERAL_SECTION;
+    const rowActions: RowAction[] = groups.filter((group) => group.id !== INACTIVE_SECTION && group.id !== assigned)
+      .map((target) => ({
+        label: `Mover a ${target.name}`, icon: <FolderInput size={14} />,
+        onSelect: () => organize({ action: CATALOG_ACTION.ASSIGN, id: match.workspace.id, sectionId: target.id }),
+        disabled: busy,
+      }));
+
+    if (!filtering && sort === CATALOG_SORT.MANUAL) {
+      const reorder = (offset: number) => {
+        const orderedIds = [...ids];
+        [orderedIds[index], orderedIds[index + offset]] = [orderedIds[index + offset], orderedIds[index]];
+        organize({ action: CATALOG_ACTION.ORDER, sectionId, orderedIds });
+      };
+      if (index > 0) rowActions.push({ label: "Mover arriba", icon: <ArrowUp size={14} />, onSelect: () => reorder(-1), disabled: busy });
+      if (index < entries.length - 1) rowActions.push({ label: "Mover abajo", icon: <ArrowDown size={14} />, onSelect: () => reorder(1), disabled: busy });
+    }
+
+    return <DraggableWorkspace key={match.workspace.id} id={match.workspace.id} sectionId={sectionId}
+      enabled={draggingEnabled} acceptsDrops={sectionId !== INACTIVE_SECTION && sort === CATALOG_SORT.MANUAL}>
+      {renderRow(match, rowActions)}
+    </DraggableWorkspace>;
+  });
+});
+
 export function WorkspaceBrowser({
   workspaces, catalog, loading, listError, busy, editingId, workspaceDraft, searchReset,
   createFromSearch, createInSection, canCapture, openWorkspace, changeCatalog, organize, renderRow,
@@ -153,26 +193,29 @@ export function WorkspaceBrowser({
   const filtering = searching || filter !== "all";
   const draggingEnabled = !filtering && !busy && !loading && !editingId && !workspaceDraft && !sectionEditor;
   useWorkspaceDrag(draggingEnabled, organize);
-  const groups = [
+  const groups = useMemo(() => [
     { id: GENERAL_SECTION, name: "General" },
     ...catalog.sections,
     { id: INACTIVE_SECTION, name: "Sin actividad" },
-  ];
+  ], [catalog.sections]);
   // Mantené montado el editor si otra ventana disuelve su destino. Nunca reasignes el borrador en silencio.
   const missingTarget = workspaceDraft && !groups.some((section) => section.id === workspaceDraft.sectionId)
     ? { id: workspaceDraft.sectionId, name: "Sección eliminada" } : null;
   const sections = missingTarget ? [...groups, missingTarget] : groups;
-  const memberSection = new Map(workspaces.map((workspace) => [workspace.id, workspaceSection(workspace, catalog, now)]));
+  const memberSection = useMemo(() => new Map(workspaces.map((workspace) =>
+    [workspace.id, workspaceSection(workspace, catalog, now)])), [workspaces, catalog, now]);
   const editingGroup = editingId && memberSection.get(editingId);
   const reveal = (id: string) => filtering || id === workspaceDraft?.sectionId || id === editingGroup;
   const expanded = sections.filter(({ id }) => reveal(id) || (expansion[id] ?? id !== INACTIVE_SECTION))
     .map(({ id }) => id);
   const expandedIds = new Set(expanded);
 
-  function setExpanded(id: string, open: boolean) {
+  function setExpanded(id: string, open: boolean, confirmed?: Promise<boolean>) {
     if (reveal(id)) return;
     startTransition(async () => {
       previewExpansion({ id, open });
+      // El doble clic edita la sección y descarta la vista previa sin escribir el catálogo.
+      if (confirmed && !await confirmed) return;
       try {
         await changeCatalog({ action: CATALOG_ACTION.SET_EXPANDED, sectionId: id, expanded: open });
       } catch {
@@ -180,18 +223,21 @@ export function WorkspaceBrowser({
       }
     });
   }
-  const matchingIds = new Set(matches.map(({ workspace }) => workspace.id));
+
   const editing = editingId && workspaces.find((workspace) => workspace.id === editingId);
-  const visible = editing && !matchingIds.has(editing.id)
-    ? [{ workspace: editing, name: [{ text: editing.name, match: false }], domains: [], rank: 0 }, ...matches]
-    : matches;
-  const grouped = new Map<string, WorkspaceMatch[]>();
-  for (const match of visible) {
-    const group = memberSection.get(match.workspace.id) ?? GENERAL_SECTION;
-    const entries = grouped.get(group) ?? [];
-    entries.push(match);
-    grouped.set(group, entries);
-  }
+  const grouped = useMemo(() => {
+    const visible = editing && !matches.some(({ workspace }) => workspace.id === editing.id)
+      ? [{ workspace: editing, name: [{ text: editing.name, match: false }], domains: [], rank: 0 }, ...matches]
+      : matches;
+    const bySection = new Map<string, WorkspaceMatch[]>();
+    for (const match of visible) {
+      const group = memberSection.get(match.workspace.id) ?? GENERAL_SECTION;
+      const entries = bySection.get(group) ?? [];
+      entries.push(match);
+      bySection.set(group, entries);
+    }
+    return bySection;
+  }, [matches, editing, memberSection]);
 
   function searchKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
@@ -222,7 +268,6 @@ export function WorkspaceBrowser({
   function renderSection(section: Section) {
     const members = grouped.get(section.id) ?? [];
     const open = expandedIds.has(section.id);
-    const entries = open ? sortWorkspaceMatches(members, catalog, section.id, searching) : [];
     const custom = section.id !== GENERAL_SECTION && section.id !== INACTIVE_SECTION;
     const editingSection = sectionEditor && sectionEditor !== "new" && sectionEditor.id === section.id;
     const showDraft = section.id === workspaceDraft?.sectionId;
@@ -264,33 +309,13 @@ export function WorkspaceBrowser({
       });
     }
 
-    const ids = entries.map((entry) => entry.workspace.id);
-    const list = entries.length || showDraft ? <ul className="workspace-list">
+    const list = members.length || showDraft ? <ul className="workspace-list">
       {showDraft && <li className="workspace-draft">{workspaceDraft.renderEditor(
         missingTarget ? "Se disolvió la sección. Copiá el nombre y cancelá para elegir otro destino." : undefined,
       )}</li>}
-      {entries.map((match, index) => {
-        const assigned = catalog.placements[match.workspace.id] ?? GENERAL_SECTION;
-        const rowActions: RowAction[] = groups.filter((group) => group.id !== INACTIVE_SECTION && group.id !== assigned)
-          .map((target) => ({
-            label: `Mover a ${target.name}`, icon: <FolderInput size={14} />,
-            onSelect: () => organize({ action: CATALOG_ACTION.ASSIGN, id: match.workspace.id, sectionId: target.id }),
-            disabled: busy,
-          }));
-
-        if (!filtering && sort === CATALOG_SORT.MANUAL) {
-          const reorder = (offset: number) => {
-            const orderedIds = [...ids];
-            [orderedIds[index], orderedIds[index + offset]] = [orderedIds[index + offset], orderedIds[index]];
-            organize({ action: CATALOG_ACTION.ORDER, sectionId: section.id, orderedIds });
-          };
-          if (index > 0) rowActions.push({ label: "Mover arriba", icon: <ArrowUp size={14} />, onSelect: () => reorder(-1), disabled: busy });
-          if (index < entries.length - 1) rowActions.push({ label: "Mover abajo", icon: <ArrowDown size={14} />, onSelect: () => reorder(1), disabled: busy });
-        }
-
-        return <DraggableWorkspace key={match.workspace.id} id={match.workspace.id} sectionId={section.id}
-          enabled={draggingEnabled} acceptsDrops={section.id !== INACTIVE_SECTION && sort === CATALOG_SORT.MANUAL}>{renderRow(match, rowActions)}</DraggableWorkspace>;
-      })}
+      {open && members.length > 0 && <WorkspaceSectionRows sectionId={section.id} members={members}
+        catalog={catalog} groups={groups} searching={searching} filtering={filtering} draggingEnabled={draggingEnabled}
+        busy={busy} organize={organize} renderRow={renderRow} />}
     </ul> : <p className="workspace-search-note">Creá un espacio o arrastrá uno acá.</p>;
 
     return <DraggableSection key={section.id} id={section.id} name={section.name}
@@ -303,6 +328,7 @@ export function WorkspaceBrowser({
         trigger={<NameButton variant="ghost" size="sm" className="workspace-section-name"
           aria-label={label} aria-description={members.length === 1 ? "1 espacio" : `${members.length} espacios`}
           disabled={busy || Boolean(editingSection) || reveal(section.id)}
+          onNamePress={(confirmed) => setExpanded(section.id, !open, confirmed)}
           onRename={custom && canCreate ? () => startSectionEdit(section, true) : undefined}>
           <ChevronRight size={15} aria-hidden="true" />
           <span data-section-name title={custom ? `${section.name} · Doble clic para renombrar` : undefined}>
