@@ -109,7 +109,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
       assert.deepEqual(accentStyles, {
         accent: "#53dca6", strong: "#93efd0", subtle: "#0db87933",
         background: "rgba(13, 184, 121, 0.2)",
-        foreground: colorScheme === "dark" ? "rgb(147, 239, 208)" : "rgb(8, 124, 84)",
+        foreground: colorScheme === "dark" ? "rgb(147, 239, 208)" : "rgb(8, 108, 73)",
       });
     }
     await panel.getByText("Creá un espacio", { exact: false }).waitFor();

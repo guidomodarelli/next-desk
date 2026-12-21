@@ -9,12 +9,15 @@ interface InlineNameEditorProps {
   label: string;
   initialName: string;
   creating?: boolean;
+  saveBlockedReason?: string;
   onSave: (name: string) => Promise<void>;
   onClose: (restoreFocus: boolean) => void;
 }
 
 /** Solo una confirmación explícita puede crear un espacio o una sección. */
-export function InlineNameEditor({ label, initialName, creating = false, onSave, onClose }: InlineNameEditorProps) {
+export function InlineNameEditor({
+  label, initialName, creating = false, saveBlockedReason, onSave, onClose,
+}: InlineNameEditorProps) {
   const cancelLabel = creating ? "Cancelar creación" : "Cancelar edición";
   const form = useRef<HTMLFormElement>(null);
   const [name, setName] = useState(initialName);
@@ -35,6 +38,7 @@ export function InlineNameEditor({ label, initialName, creating = false, onSave,
       onClose(restoreFocus);
       return;
     }
+    if (saveBlockedReason) return;
     if (!trimmed) {
       setError("Ingresá un nombre.");
       field.current?.focus();
@@ -77,9 +81,9 @@ export function InlineNameEditor({ label, initialName, creating = false, onSave,
       }
     }}>
     <Input ref={field} label={label} hideLabel value={name} readOnly={busy} maxLength={NAME_LIMIT} autoComplete="off"
-      error={error || undefined} onChange={(event) => { setName(event.target.value); setError(""); }} />
+      error={saveBlockedReason || error || undefined} onChange={(event) => { setName(event.target.value); setError(""); }} />
     <Tooltip content="Guardar nombre">
-      <Button size="icon" type="submit" loading={busy} aria-label="Guardar nombre">
+      <Button size="icon" type="submit" loading={busy} disabled={Boolean(saveBlockedReason)} aria-label="Guardar nombre">
         <Check size={15} aria-hidden="true" />
       </Button>
     </Tooltip>

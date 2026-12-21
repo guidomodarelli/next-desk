@@ -20,3 +20,15 @@
 .trigger svg { flex: none; color: var(--text-muted); }
 .trigger[data-state="open"] svg { transform: rotate(180deg); }
 .body { padding-block: 0 var(--space-3); }
+.sectionHeading:not([hidden]) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sectionTitle {
+  min-inline-size: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 650;
+}

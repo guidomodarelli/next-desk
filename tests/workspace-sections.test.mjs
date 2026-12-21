@@ -1,0 +1,304 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { test } from "node:test";
+import { CATALOG_ACTION, GENERAL_SECTION, INACTIVE_SECTION } from "../extension/workspace-catalog.js";
+import { MESSAGE, NAME_LIMIT } from "../extension/workspace-model.js";
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+const extension = resolve(import.meta.dirname, "../extension");
+
+async function openPanel(testContext) {
+  const profile = await mkdtemp(resolve(tmpdir(), "next-desk-sections-"));
+  let context;
+  testContext.after(async () => {
+    await context?.close();
+    await rm(profile, { recursive: true, force: true });
+  });
+  context = await chromium.launchPersistentContext(profile, {
+    channel: "chromium", headless: true, viewport: { width: 320, height: 720 },
+    args: ["--disable-extensions-except=" + extension, "--load-extension=" + extension],
+  });
+  context.setDefaultTimeout(5000);
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+  const page = await context.newPage();
+  await page.goto(new URL("panel.html", worker.url()).href);
+  const section = (name) => page.getByRole("region", { name, exact: true });
+  const button = (name, scope = page) => scope.getByRole("button", { name, exact: typeof name === "string" });
+  const draft = page.getByRole("textbox", { name: "Nombre del espacio" });
+  const sectionName = page.getByRole("textbox", { name: "Nombre de la sección" });
+  const search = page.getByRole("searchbox", { name: "Buscar espacios" });
+  const readState = () => page.evaluate(async () => ({
+    ...await chrome.storage.local.get(["workspaces", "workspaceCatalog", "defaultWorkspaceNumber"]),
+    ...await chrome.storage.session.get("workspaceWindows"),
+  }));
+  const createSection = async (name) => {
+    await button("Nueva sección").click();
+    await sectionName.fill(name);
+    await sectionName.press("Enter");
+    await section(name).waitFor();
+  };
+  const confirmName = async (name) => {
+    await draft.fill(name);
+    await draft.press("Enter");
+    await draft.waitFor({ state: "detached" });
+  };
+  return { page, section, button, draft, sectionName, search, readState, createSection, confirmName };
+}
+
+const focused = (locator) => locator.evaluate((element) => element === document.activeElement);
+
+test("crear en una sección plegada solo la abre de forma permanente al confirmar", async (testContext) => {
+  const { page, section, button, draft, readState, createSection, confirmName } = await openPanel(testContext);
+  await createSection("Clientes");
+  const clients = section("Clientes");
+  const toggle = button("Clientes");
+  const create = button("Nuevo espacio en Clientes");
+  await toggle.press("Space");
+  await page.waitForFunction(async () => {
+    const { workspaceCatalog } = await chrome.storage.local.get("workspaceCatalog");
+    return workspaceCatalog.expanded[workspaceCatalog.sections[0].id] === false;
+  });
+  const before = await readState();
+  const sectionId = before.workspaceCatalog.sections[0].id;
+
+  await create.focus();
+  await page.getByRole("tooltip").filter({ hasText: "Nuevo espacio" }).waitFor();
+  await create.press("Enter");
+  assert.equal(await clients.getByRole("textbox").inputValue(), "Espacio 1");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  await draft.press("Escape");
+  await draft.waitFor({ state: "detached" });
+  assert.ok(await focused(create));
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(await readState(), before);
+
+  await create.click();
+  await draft.fill("  ");
+  await button("Guardar nombre").click();
+  await page.getByRole("alert").filter({ hasText: "Ingresá un nombre" }).waitFor();
+  assert.deepEqual(await readState(), before);
+  await confirmName("  Estudio Sur  ");
+  const saved = button("Abrir Estudio Sur, Guardado, 0 pestañas", clients);
+  await saved.waitFor();
+  assert.ok(await focused(saved));
+  const { workspaces, workspaceCatalog } = await readState();
+  assert.deepEqual(workspaces.map(({ name }) => name), ["Estudio Sur"]);
+  assert.equal(workspaceCatalog.placements[workspaces[0].id], sectionId);
+  assert.equal(workspaceCatalog.expanded[sectionId], true);
+  assert.equal(await toggle.getAttribute("aria-description"), "1 espacio");
+  await page.reload();
+  await saved.waitFor();
+  assert.equal(await button(/^Abrir /, section("General")).count(), 0);
+});
+
+test("capturar desde la sección vincula la ventana solo después de confirmar", async (testContext) => {
+  const { page, section, button, draft, readState, createSection, confirmName } = await openPanel(testContext);
+  await createSection("Clientes");
+  const before = await readState();
+  const capture = async () => {
+    await button("Acciones de sección Clientes").click();
+    await page.getByRole("menuitem", { name: "Crear con esta ventana" }).click();
+    await draft.fill("Taller");
+  };
+
+  await capture();
+  await button("Cancelar creación").click();
+  await draft.waitFor({ state: "detached" });
+  assert.ok(await focused(button("Acciones de sección Clientes")));
+  await capture();
+  await draft.press("Escape");
+  await draft.waitFor({ state: "detached" });
+  assert.ok(await focused(button("Acciones de sección Clientes")));
+  await capture();
+  await page.getByRole("heading", { name: "Tus espacios" }).click();
+  await draft.waitFor({ state: "detached" });
+  assert.deepEqual(await readState(), before);
+
+  const globalMenu = button("Opciones de Nuevo espacio");
+  await globalMenu.click();
+  await page.getByRole("menuitem", { name: "Crear con esta ventana" }).click();
+  await draft.press("Escape");
+  await draft.waitFor({ state: "detached" });
+  assert.ok(await focused(globalMenu));
+
+  await capture();
+  await confirmName("Taller");
+  await button(/^Abrir Taller, Esta ventana,/, section("Clientes")).waitFor();
+  const { workspaces, workspaceWindows, workspaceCatalog } = await readState();
+  assert.equal(workspaces.length, 1);
+  assert.equal(workspaceCatalog.placements[workspaces[0].id], workspaceCatalog.sections[0].id);
+  assert.deepEqual(workspaceWindows, { [workspaces[0].id]: await page.evaluate(async () => (await chrome.windows.getCurrent()).id) });
+  await button("Acciones de sección Clientes").click();
+  await page.getByRole("menuitem", { name: "Renombrar sección" }).waitFor();
+  assert.equal(await page.getByRole("menuitem", { name: "Crear con esta ventana" }).count(), 0);
+});
+
+test("buscar y filtrar revelan clientes sin cambiar el plegado ni mandar clientes antiguos a Sin actividad", async (testContext) => {
+  const { page, section, button, search, readState, createSection, confirmName } = await openPanel(testContext);
+  await createSection("Clientes");
+  await button("Nuevo espacio en Clientes").click();
+  await confirmName("Estudio Sur");
+  await button("Nuevo espacio").click();
+  await confirmName("Sin asignar");
+  await button("Nuevo espacio").click();
+  await confirmName("Agenda");
+
+  // Una instalación anterior tiene actividad y ubicaciones, pero no preferencias de plegado.
+  await page.evaluate(async () => {
+    const { workspaces, workspaceCatalog } = await chrome.storage.local.get(["workspaces", "workspaceCatalog"]);
+    delete workspaceCatalog.expanded;
+    for (const workspace of workspaces.slice(0, 2)) {
+      workspaceCatalog.activity[workspace.id] = { updatedAt: Date.now() - 31 * 24 * 60 * 60 * 1000 };
+    }
+    await chrome.storage.local.set({ workspaceCatalog });
+  });
+  await page.reload();
+  const client = button(/^Abrir Estudio Sur,/, section("Clientes"));
+  const inactive = section("Sin actividad");
+  await client.waitFor();
+  const old = button(/^Abrir Sin asignar,/, inactive);
+  const inactiveToggle = button(/Sin cambios en 30 días/, inactive);
+  assert.equal(await inactiveToggle.getAttribute("aria-expanded"), "false");
+  await inactiveToggle.press("Enter");
+  await old.waitFor();
+  await button("Clientes").press("ArrowUp");
+  assert.ok(await focused(button("General")));
+  await button("Clientes").click();
+  await client.waitFor({ state: "hidden" });
+  await page.reload();
+  await old.waitFor();
+  assert.equal(await button("Clientes").getAttribute("aria-expanded"), "false");
+  await search.press("ArrowDown");
+  assert.ok(await focused(button(/^Abrir Agenda,/)));
+  await page.keyboard.press("ArrowDown");
+  assert.ok(await focused(old));
+
+  const before = (await readState()).workspaceCatalog.expanded;
+  await search.fill("sur");
+  await client.waitFor();
+  assert.equal(await button("Clientes").getAttribute("aria-expanded"), "true");
+  assert.equal(await button("Clientes").evaluate((element) => getComputedStyle(element).opacity), "1");
+  await button(/Filtrar por estado/).click();
+  await page.getByRole("menuitemcheckbox", { name: "Guardados" }).click();
+  await search.fill("");
+  await client.waitFor();
+  await button("Quitar filtro: Guardados").click();
+  await client.waitFor({ state: "hidden" });
+  await old.waitFor();
+  assert.deepEqual((await readState()).workspaceCatalog.expanded, before);
+});
+
+test("una sección plegada admite arrastre, cambio de nombre y disolución sin perder espacios", async (testContext) => {
+  const { page, section, button, sectionName, readState, createSection, confirmName } = await openPanel(testContext);
+  await createSection("Clientes");
+  await button("Nuevo espacio").click();
+  await confirmName("Librería");
+  const toggle = button("Clientes");
+  await toggle.press("Space");
+  const row = button(/^Abrir Librería,/);
+  await row.getByText("Guardado").dragTo(toggle);
+  await row.waitFor({ state: "hidden" });
+  assert.equal(await toggle.getAttribute("aria-description"), "1 espacio");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  const sectionId = (await readState()).workspaceCatalog.sections[0].id;
+
+  await toggle.press("F2");
+  const longName = "C".repeat(NAME_LIMIT);
+  await sectionName.fill(longName);
+  await sectionName.press("Enter");
+  await button(longName).waitFor();
+  assert.ok(await focused(button(longName)));
+  assert.equal(await button(longName).getAttribute("aria-expanded"), "false");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await button("Acciones de sección " + longName).click();
+  await page.getByRole("menuitem", { name: "Disolver sección" }).click();
+  await button(/^Abrir Librería,/, section("General")).waitFor();
+  const { workspaceCatalog, workspaces } = await readState();
+  assert.equal(workspaces.length, 1);
+  assert.equal(workspaceCatalog.expanded[sectionId], undefined);
+  assert.deepEqual(workspaceCatalog.placements, {});
+  assert.deepEqual(workspaceCatalog.sections, []);
+});
+
+test("si otro panel disuelve el destino se conserva el borrador y se rechaza el alta sin efectos", async (testContext) => {
+  const { page, button, draft, readState, createSection } = await openPanel(testContext);
+  await createSection("Clientes");
+  const sectionId = (await readState()).workspaceCatalog.sections[0].id;
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await button("Clientes", other).press("Space");
+  await page.getByRole("button", { name: "Clientes", exact: true, expanded: false }).waitFor();
+  await button("Nuevo espacio en Clientes").click();
+  await draft.fill("Consultoría");
+  await button("Acciones de sección Clientes", other).click();
+  await other.getByRole("menuitem", { name: "Disolver sección" }).click();
+  await page.getByRole("alert").filter({ hasText: "Se disolvió la sección" }).waitFor();
+  assert.equal(await draft.inputValue(), "Consultoría");
+  assert.ok(await button("Guardar nombre").isDisabled());
+  await draft.press("Enter");
+  assert.equal(await page.getByRole("alert").count(), 1);
+  const before = await readState();
+  for (const target of [sectionId, INACTIVE_SECTION]) {
+    const response = await page.evaluate(async (message) => chrome.runtime.sendMessage({
+      ...message, capture: true, windowId: (await chrome.windows.getCurrent()).id,
+    }), { type: MESSAGE.CREATE, name: "Consultoría", sectionId: target });
+    assert.match(response.error, /sección de destino/);
+  }
+  await draft.press("Escape");
+  await draft.waitFor({ state: "detached" });
+  assert.ok(await focused(button("Nuevo espacio")));
+  assert.deepEqual(await readState(), before);
+  assert.deepEqual(before.workspaces ?? [], []);
+});
+
+test("el plegado explícito de General es idempotente y el alta global vuelve a abrirla", async (testContext) => {
+  const { page, section, button, readState, confirmName } = await openPanel(testContext);
+  await button("Nuevo espacio").click();
+  await confirmName("Agenda");
+  const command = { action: CATALOG_ACTION.SET_EXPANDED, sectionId: GENERAL_SECTION, expanded: false };
+  const send = (command) => page.evaluate((message) => chrome.runtime.sendMessage(message), { type: MESSAGE.UPDATE_CATALOG, command });
+  assert.deepEqual(await send(command), { result: {} });
+  assert.deepEqual(await send(command), { result: {} });
+  await button(/^Abrir Agenda,/).waitFor({ state: "hidden" });
+  const before = await readState();
+  assert.equal(before.workspaceCatalog.expanded[GENERAL_SECTION], false);
+  assert.match((await send({ ...command, expanded: "false" })).error, /No se pudo organizar/);
+  assert.deepEqual(await readState(), before);
+  await button("Nuevo espacio").click();
+  await confirmName("Correo");
+  await button(/^Abrir Correo,/, section("General")).waitFor();
+  await button(/^Abrir Agenda,/, section("General")).waitFor();
+  assert.equal((await readState()).workspaceCatalog.expanded[GENERAL_SECTION], true);
+});
+
+test("un fallo de escritura revierte el plegado y permite reintentar el alta sin duplicarla", async (testContext) => {
+  const { page, button, draft, createSection, readState } = await openPanel(testContext);
+  await createSection("Clientes");
+  const before = await readState();
+  // Usá la cuota real del perfil temporal. Dejamos espacio para la clave y las comillas de JSON.
+  await page.evaluate(async () => {
+    const remaining = chrome.storage.local.QUOTA_BYTES - await chrome.storage.local.getBytesInUse(null);
+    await chrome.storage.local.set({ padding: "x".repeat(remaining - 20) });
+  });
+
+  await button("Clientes").press("Space");
+  await page.getByText("No se pudo guardar el estado de la sección. Volvé a intentarlo.").waitFor();
+  await page.getByRole("button", { name: "Clientes", exact: true, expanded: true }).waitFor();
+  assert.deepEqual(await readState(), before);
+
+  await button("Nuevo espacio en Clientes").click();
+  await draft.fill("Marea");
+  await draft.press("Enter");
+  await page.getByRole("alert").filter({ hasText: "Chrome no pudo completar la acción" }).waitFor();
+  assert.equal(await draft.inputValue(), "Marea");
+  assert.deepEqual(await readState(), before);
+
+  await page.evaluate(() => chrome.storage.local.remove("padding"));
+  await draft.press("Enter");
+  await draft.waitFor({ state: "detached" });
+  const { workspaces, workspaceCatalog } = await readState();
+  assert.deepEqual(workspaces.map(({ name }) => name), ["Marea"]);
+  assert.equal(workspaceCatalog.placements[workspaces[0].id], workspaceCatalog.sections[0].id);
+});

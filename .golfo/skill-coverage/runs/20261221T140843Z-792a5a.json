@@ -1,0 +1,135 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/collapsible-workspace-sections",
+    "commit": "9b8d6f34f218ecbae193a266788d2eee55dc5a76",
+    "fingerprint": "sha256:6bae646ae14cc4052a3604386dd5642067b49f146aa7c927fd66ebb1f0f44526",
+    "uncommittedFiles": [
+      "extension/worker.js",
+      "extension/workspace-catalog.js",
+      "src/inline-name-editor.tsx",
+      "src/name-button.tsx",
+      "src/panel.tsx",
+      "src/reui/accordion/accordion.tsx",
+      "src/use-workspaces.ts",
+      "src/workspace-browser.tsx",
+      "src/workspace-drag.tsx",
+      "src/workspace-search.ts"
+    ],
+    "fileCount": 35,
+    "inputCount": 44
+  },
+  "evidence": [
+    {
+      "command": "node --test --test-name-pattern='buscar y filtrar|plegado explícito|sección plegada' tests/workspace-sections.test.mjs",
+      "durationMs": 4352,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "af248eee5e0127f871737a1fc7e4e4ded320809cd7f0a893bde88cfa84f34d76",
+      "recordedAt": "2026-12-21T14:09:20.575Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:09:31.144Z",
+      "source": "attested",
+      "summary": "Se conserva el acordeón compartido y se incorporan los controles de creación y plegado sin nuevas dependencias.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Peso combinado del JavaScript y CSS del panel en bytes",
+      "before": "488796",
+      "after": "492676",
+      "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:09:31.216Z",
+      "source": "attested",
+      "summary": "El incremento corresponde a los controles y encabezados de las secciones.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Elementos del panel con todas las secciones abiertas",
+      "before": "644",
+      "after": "675",
+      "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:09:31.288Z",
+      "source": "attested",
+      "summary": "Al buscar se muestra solo la sección con coincidencias.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Elementos del panel al buscar un solo espacio",
+      "before": "98",
+      "after": "106",
+      "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:09:31.359Z",
+      "source": "attested",
+      "summary": "La versión anterior siempre mostraba los treinta espacios. Plegar diez elimina sus filas del árbol.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Elementos visibles y ocultos del DOM al plegar Clientes",
+      "before": "644",
+      "after": "504",
+      "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    },
+    {
+      "kind": "measurement",
+      "outcome": "measured",
+      "recordedAt": "2026-12-21T14:09:31.435Z",
+      "source": "attested",
+      "summary": "El catálogo se guarda localmente, sin leer de nuevo las ventanas al plegar.",
+      "tool": "Playwright, Chromium y Node.js",
+      "metric": "Solicitudes HTTP externas del panel",
+      "before": "0",
+      "after": "0",
+      "conditions": "Base 9b8d6f3 y compilación de la rama en perfiles temporales a 350 x 750, tres secciones de diez espacios sin pestañas, búsqueda de Organización 15 y plegado de Clientes."
+    }
+  ],
+  "limitations": [],
+  "mode": "full",
+  "pendingChecks": [],
+  "recordedAt": "2026-12-21T14:10:21.688Z",
+  "result": "verified",
+  "runId": "20261221T140843Z-792a5a",
+  "scope": {
+    "decision": "full",
+    "reasons": [
+      "no previous coverage: the whole unit is analyzed"
+    ],
+    "relevantChangesAtBegin": [],
+    "suggestedScope": [
+      "measure the complete flow panel.workspace-sections before and after, same build, data and throttling; median of 3 for noisy metrics"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "8009d7570e41afa2",
+      "references/bundle-lazy-loading.md": "687fd1107d865e9c",
+      "references/database-queries-n-plus-one.md": "ec9d1142b952aad1",
+      "references/images-fonts-scripts.md": "693a7bf147c99358",
+      "references/incremental-sweep-jobs.md": "c5c8e71bdba2e4a9",
+      "references/large-lists-dom.md": "8c39b8868ea4dc47",
+      "references/main-thread-long-tasks.md": "1b4d1e196e177f07",
+      "references/measurement-tools.md": "09a90a3ad362375e",
+      "references/memory-leaks.md": "c4b83fb18b23d59b",
+      "references/react-doctor-react-scan.md": "eac78118d89eb6b3",
+      "references/requests-caching.md": "e633dece788fb495",
+      "references/ssr-ttfb-streaming.md": "4af4c2c9b2ea71ef",
+      "references/unnecessary-renders.md": "286241722e646774"
+    },
+    "definitionHash": "sha256:5b37c6755ff2c070dfbea07faa90510925b8fd17a47da267f3961777c585ca28",
+    "name": "measured-performance-optimization",
+    "version": "1.8.0"
+  },
+  "summary": "En Chromium con treinta espacios se midieron el tamaño de los recursos, el costo en elementos del panel y las solicitudes externas. Plegar diez espacios redujo el árbol de 675 a 504 elementos.",
+  "schemaVersion": 1,
+  "startedAt": "2026-12-21T14:08:43.244Z",
+  "unitId": "panel.workspace-sections"
+}

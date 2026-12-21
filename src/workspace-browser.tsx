@@ -1,24 +1,26 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import {
-  ArrowDown, ArrowDownAZ, ArrowDownWideNarrow, ArrowUp, Check, CircleDot, Clock, Ellipsis,
-  Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListFilter, ListOrdered, Pencil, SearchX, X,
+  ArrowDown, ArrowDownAZ, ArrowDownWideNarrow, ArrowUp, Check, ChevronRight, CircleDot, Clock, Ellipsis,
+  FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListFilter, ListOrdered, PanelsTopLeft, Pencil, Plus, SearchX, X,
 } from "lucide-react";
-import { Accordion } from "./reui/accordion/accordion";
+import { AccordionGroup, AccordionSection } from "./reui/accordion/accordion";
 import { Button } from "./reui/button/button";
 import { DropdownMenu } from "./reui/dropdown-menu/dropdown-menu";
 import { EmptyState } from "./reui/empty-state/empty-state";
 import { SearchField } from "./reui/search-field/search-field";
 import { Skeleton } from "./reui/skeleton/skeleton";
+import { toast } from "./reui/sonner/sonner";
 import { Tooltip } from "./reui/tooltip/tooltip";
 import { NAME_LIMIT } from "../extension/workspace-model.js";
 import { navigateResults } from "./result-navigation";
 import { InlineNameEditor } from "./inline-name-editor";
+import { NameButton } from "./name-button";
 import { DraggableSection, DraggableWorkspace, useWorkspaceDrag } from "./workspace-drag";
 import { indexWorkspaces, searchWorkspaces, sortWorkspaceMatches, workspaceSection } from "./workspace-search";
 import type { TextPart, WorkspaceFilter, WorkspaceMatch } from "./workspace-search";
 import type { Catalog, Workspace } from "./use-workspaces";
-import { CATALOG_SORT, GENERAL_SECTION, INACTIVE_SECTION, INACTIVITY_DAYS } from "../extension/workspace-catalog.js";
+import { CATALOG_ACTION, CATALOG_SORT, GENERAL_SECTION, INACTIVE_SECTION, INACTIVITY_DAYS } from "../extension/workspace-catalog.js";
 
 const FILTERS = [
   { value: "all", label: "Todos" },
@@ -35,6 +37,11 @@ const SORTS = [
 ] as const;
 
 const MINUTE_MS = 60_000;
+const SECTION_CONTROLS = {
+  name: ".workspace-section-name",
+  create: ".workspace-section-create",
+  actions: ".workspace-section-actions [aria-haspopup=menu]",
+};
 const DATE = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "short", year: "numeric" });
 const DATE_WITH_TIME = new Intl.DateTimeFormat("es-AR", { dateStyle: "long", timeStyle: "short" });
 
@@ -56,7 +63,9 @@ interface WorkspaceBrowserProps {
   listError: string;
   busy: boolean;
   editingId: string | null;
-  workspaceDraft?: ReactNode;
+  workspaceDraft: { sectionId: string; renderEditor: (saveBlockedReason?: string) => ReactNode } | null;
+  createInSection: (sectionId: string, capture: boolean) => void;
+  canCapture: boolean;
   searchReset: number;
   createFromSearch: (name: string) => void;
   openWorkspace: (workspace: Workspace) => void;
@@ -78,6 +87,16 @@ export function ActivityDate({ label, value }: { label: string; value: number })
   </>;
 }
 
+/**
+ * Busca el control al cerrar el editor, incluso si se reordenó la sección mientras estaba abierto.
+ * @param id - Identificador estable de la sección.
+ * @param control - Acción desde la que se inició la edición.
+ * @returns El botón de origen si la sección sigue disponible.
+ */
+export function sectionButton(id: string, control: keyof typeof SECTION_CONTROLS) {
+  return document.getElementById(`section-${id}`)?.querySelector<HTMLButtonElement>(SECTION_CONTROLS[control]);
+}
+
 function isEditableTarget(target: EventTarget | null) {
   return target instanceof HTMLElement &&
     Boolean(target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
@@ -85,11 +104,13 @@ function isEditableTarget(target: EventTarget | null) {
 
 export function WorkspaceBrowser({
   workspaces, catalog, loading, listError, busy, editingId, workspaceDraft, searchReset,
-  createFromSearch, openWorkspace, changeCatalog, organize, renderRow,
+  createFromSearch, createInSection, canCapture, openWorkspace, changeCatalog, organize, renderRow,
 }: WorkspaceBrowserProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<WorkspaceFilter>("all");
   const [sectionEditor, setSectionEditor] = useState<Section | "new" | null>(null);
+  const [expansion, previewExpansion] = useOptimistic(catalog.expanded ?? {},
+    (current: Record<string, boolean>, change: { id: string; open: boolean }) => ({ ...current, [change.id]: change.open }));
   const [now, setNow] = useState(Date.now);
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
@@ -101,9 +122,7 @@ export function WorkspaceBrowser({
     const origin = sectionFocus.current;
     sectionFocus.current = null;
     const target = origin === "new" ? newSectionButton.current :
-      document.getElementById(`section-${origin.id}`)?.querySelector<HTMLButtonElement>(
-        origin.fromName ? ".workspace-section-name" : ".workspace-section-actions [aria-haspopup=menu]",
-      );
+      sectionButton(origin.id, origin.fromName ? "name" : "actions");
     (target ?? search.current ?? newSectionButton.current)?.focus();
   }, [sectionEditor]);
 
@@ -139,7 +158,28 @@ export function WorkspaceBrowser({
     ...catalog.sections,
     { id: INACTIVE_SECTION, name: "Sin actividad" },
   ];
+  // Mantené montado el editor si otra ventana disuelve su destino. Nunca reasignes el borrador en silencio.
+  const missingTarget = workspaceDraft && !groups.some((section) => section.id === workspaceDraft.sectionId)
+    ? { id: workspaceDraft.sectionId, name: "Sección eliminada" } : null;
+  const sections = missingTarget ? [...groups, missingTarget] : groups;
   const memberSection = new Map(workspaces.map((workspace) => [workspace.id, workspaceSection(workspace, catalog, now)]));
+  const editingGroup = editingId && memberSection.get(editingId);
+  const reveal = (id: string) => filtering || id === workspaceDraft?.sectionId || id === editingGroup;
+  const expanded = sections.filter(({ id }) => reveal(id) || (expansion[id] ?? id !== INACTIVE_SECTION))
+    .map(({ id }) => id);
+  const expandedIds = new Set(expanded);
+
+  function setExpanded(id: string, open: boolean) {
+    if (reveal(id)) return;
+    startTransition(async () => {
+      previewExpansion({ id, open });
+      try {
+        await changeCatalog({ action: CATALOG_ACTION.SET_EXPANDED, sectionId: id, expanded: open });
+      } catch {
+        toast.error("No se pudo guardar el estado de la sección. Volvé a intentarlo.");
+      }
+    });
+  }
   const matchingIds = new Set(matches.map(({ workspace }) => workspace.id));
   const editing = editingId && workspaces.find((workspace) => workspace.id === editingId);
   const visible = editing && !matchingIds.has(editing.id)
@@ -180,22 +220,30 @@ export function WorkspaceBrowser({
   }
 
   function renderSection(section: Section) {
-    const entries = sortWorkspaceMatches(grouped.get(section.id) ?? [], catalog, section.id, searching);
+    const members = grouped.get(section.id) ?? [];
+    const open = expandedIds.has(section.id);
+    const entries = open ? sortWorkspaceMatches(members, catalog, section.id, searching) : [];
     const custom = section.id !== GENERAL_SECTION && section.id !== INACTIVE_SECTION;
     const editingSection = sectionEditor && sectionEditor !== "new" && sectionEditor.id === section.id;
-    const showDraft = section.id === GENERAL_SECTION && Boolean(workspaceDraft);
-    if (!entries.length && !editingSection && !showDraft && filtering) return null;
-    if (section.id === INACTIVE_SECTION && !entries.length) return null;
+    const showDraft = section.id === workspaceDraft?.sectionId;
+    if (!members.length && !editingSection && !showDraft && (filtering || section.id === INACTIVE_SECTION)) return null;
+    const canCreate = !busy && !editingId && !workspaceDraft && !sectionEditor;
+    const inactive = section.id === INACTIVE_SECTION;
+    const label = inactive ? `Sin actividad. Sin cambios en ${INACTIVITY_DAYS} días` : section.name;
 
     const sort = catalog.sorts[section.id] ?? CATALOG_SORT.MANUAL;
     const sortOptions = SORTS.map((candidate) => ({
       label: candidate.label,
       icon: candidate.value === sort ? <Check size={14} /> : <candidate.Icon size={14} />,
-      onSelect: () => organize({ action: "sort", sectionId: section.id, sort: candidate.value }),
+      onSelect: () => organize({ action: CATALOG_ACTION.SORT, sectionId: section.id, sort: candidate.value }),
       disabled: busy || candidate.value === sort,
     }));
     const actions: RowAction[] = [];
     if (custom) {
+      if (canCapture) actions.push({
+        label: "Crear con esta ventana", icon: <PanelsTopLeft size={14} />,
+        onSelect: () => createInSection(section.id, true), disabled: !canCreate,
+      });
       actions.push({
         label: "Renombrar sección", icon: <Pencil size={14} />,
         onSelect: () => startSectionEdit(section),
@@ -206,33 +254,35 @@ export function WorkspaceBrowser({
         const neighbor = catalog.sections[position + offset];
         if (neighbor) actions.push({
           label, disabled: busy, icon: offset < 0 ? <ArrowUp size={14} /> : <ArrowDown size={14} />,
-          onSelect: () => organize({ action: "move-section", id: section.id, targetId: neighbor.id, edge }),
+          onSelect: () => organize({ action: CATALOG_ACTION.MOVE_SECTION, id: section.id, targetId: neighbor.id, edge }),
         });
       }
       actions.push({
         label: "Disolver sección", icon: <FolderMinus size={14} />,
-        destructive: true, separatorBefore: true, disabled: busy,
-        onSelect: () => organize({ action: "remove-section", sectionId: section.id }, "Los espacios volvieron a General."),
+        destructive: true, separatorBefore: true, disabled: busy || showDraft || editingGroup === section.id,
+        onSelect: () => organize({ action: CATALOG_ACTION.REMOVE_SECTION, sectionId: section.id }, "Los espacios volvieron a General."),
       });
     }
 
+    const ids = entries.map((entry) => entry.workspace.id);
     const list = entries.length || showDraft ? <ul className="workspace-list">
-      {showDraft && <li className="workspace-draft">{workspaceDraft}</li>}
+      {showDraft && <li className="workspace-draft">{workspaceDraft.renderEditor(
+        missingTarget ? "Se disolvió la sección. Copiá el nombre y cancelá para elegir otro destino." : undefined,
+      )}</li>}
       {entries.map((match, index) => {
         const assigned = catalog.placements[match.workspace.id] ?? GENERAL_SECTION;
         const rowActions: RowAction[] = groups.filter((group) => group.id !== INACTIVE_SECTION && group.id !== assigned)
           .map((target) => ({
             label: `Mover a ${target.name}`, icon: <FolderInput size={14} />,
-            onSelect: () => organize({ action: "assign", id: match.workspace.id, sectionId: target.id }),
+            onSelect: () => organize({ action: CATALOG_ACTION.ASSIGN, id: match.workspace.id, sectionId: target.id }),
             disabled: busy,
           }));
 
         if (!filtering && sort === CATALOG_SORT.MANUAL) {
-          const ids = entries.map((entry) => entry.workspace.id);
           const reorder = (offset: number) => {
             const orderedIds = [...ids];
             [orderedIds[index], orderedIds[index + offset]] = [orderedIds[index + offset], orderedIds[index]];
-            organize({ action: "order", sectionId: section.id, orderedIds });
+            organize({ action: CATALOG_ACTION.ORDER, sectionId: section.id, orderedIds });
           };
           if (index > 0) rowActions.push({ label: "Mover arriba", icon: <ArrowUp size={14} />, onSelect: () => reorder(-1), disabled: busy });
           if (index < entries.length - 1) rowActions.push({ label: "Mover abajo", icon: <ArrowDown size={14} />, onSelect: () => reorder(1), disabled: busy });
@@ -241,32 +291,43 @@ export function WorkspaceBrowser({
         return <DraggableWorkspace key={match.workspace.id} id={match.workspace.id} sectionId={section.id}
           enabled={draggingEnabled} acceptsDrops={section.id !== INACTIVE_SECTION && sort === CATALOG_SORT.MANUAL}>{renderRow(match, rowActions)}</DraggableWorkspace>;
       })}
-    </ul> : <p className="workspace-search-note">Mové un espacio a esta sección desde sus acciones.</p>;
+    </ul> : <p className="workspace-search-note">Creá un espacio o arrastrá uno acá.</p>;
 
     return <DraggableSection key={section.id} id={section.id} name={section.name}
       enabled={draggingEnabled} custom={custom} acceptsWorkspaces={section.id !== INACTIVE_SECTION}
       manual={sort === CATALOG_SORT.MANUAL}>
-      {editingSection ? <InlineNameEditor label="Nombre de la sección" initialName={section.name}
-        onSave={(name) => changeCatalog({ action: "rename-section", sectionId: section.id, name })}
-        onClose={closeSectionEditor} />
-        : <div className="workspace-group-heading">
-          <h2 className="workspace-group-title">{custom ? <Button variant="ghost" size="sm" className="workspace-section-name" disabled={busy}
-            onClick={(event) => { if (event.detail === 0) startSectionEdit(section, true); }}
-            onDoubleClick={() => startSectionEdit(section, true)}
-            title="Doble clic para renombrar"><Folder size={14} aria-hidden="true" /> {section.name}</Button> : section.name}</h2>
-          <div className="workspace-section-toolbar">
+      <AccordionSection id={section.id} title={section.name}
+        editor={editingSection && <InlineNameEditor label="Nombre de la sección" initialName={section.name}
+          onSave={(name) => changeCatalog({ action: CATALOG_ACTION.RENAME_SECTION, sectionId: section.id, name })}
+          onClose={closeSectionEditor} />}
+        trigger={<NameButton variant="ghost" size="sm" className="workspace-section-name"
+          aria-label={label} aria-description={members.length === 1 ? "1 espacio" : `${members.length} espacios`}
+          disabled={busy || Boolean(editingSection) || reveal(section.id)}
+          onRename={custom && canCreate ? () => startSectionEdit(section, true) : undefined}>
+          <ChevronRight size={15} aria-hidden="true" />
+          <span data-section-name title={custom ? `${section.name} · Doble clic para renombrar` : undefined}>
+            {section.name}
+          </span>
+          <span className="workspace-section-count" aria-hidden="true">{members.length}</span>
+        </NameButton>}
+        actions={section !== missingTarget && <div className="workspace-section-toolbar">
+            {custom && <Tooltip content="Nuevo espacio">
+              <Button size="icon-sm" variant="ghost" className="workspace-section-create"
+                disabled={!canCreate} aria-label={`Nuevo espacio en ${section.name}`}
+                onClick={() => createInSection(section.id, false)}>
+                <Plus size={16} aria-hidden="true" />
+              </Button>
+            </Tooltip>}
             <DropdownMenu label="Ordenar" variant="ghost" iconOnly icon={<ArrowDownWideNarrow size={16} />}
               accessibleLabel={`Ordenar espacios de ${section.name}`} items={sortOptions} />
             {custom && <div className="workspace-section-actions">
               <DropdownMenu label="Acciones de sección" accessibleLabel={`Acciones de sección ${section.name}`}
                 iconOnly icon={<Ellipsis size={16} />} items={actions} />
             </div>}
-          </div>
-        </div>}
-      {section.id === INACTIVE_SECTION
-        ? <Accordion key={filtering ? "filtered" : "all"} defaultOpen={filtering ? 0 : -1} endBorder={false}
-          items={[{ id: INACTIVE_SECTION, title: `Sin cambios en ${INACTIVITY_DAYS} días · ${entries.length}`, content: list }]} />
-        : list}
+          </div>}>
+        {inactive && <p className="workspace-search-note">Sin cambios en {INACTIVITY_DAYS} días</p>}
+        {list}
+      </AccordionSection>
     </DraggableSection>;
   }
 
@@ -290,7 +351,7 @@ export function WorkspaceBrowser({
       </Tooltip>
     </div>
     {sectionEditor === "new" && <InlineNameEditor creating label="Nombre de la sección" initialName=""
-      onSave={(name) => changeCatalog({ action: "add-section", name })} onClose={closeSectionEditor} />}
+      onSave={(name) => changeCatalog({ action: CATALOG_ACTION.ADD_SECTION, name })} onClose={closeSectionEditor} />}
     {(workspaces.length > 0 || filtering) && <>
       <SearchField ref={search} label="Buscar espacios" placeholder="Nombre o dominio" value={query}
         clearLabel="Limpiar búsqueda" onValueChange={setQuery} onKeyDown={searchKey}
@@ -324,6 +385,8 @@ export function WorkspaceBrowser({
           <Button variant="ghost" onClick={() => { setQuery(""); setFilter("all"); search.current?.focus(); }}>
             Ver todos los espacios
           </Button></>} />
-          : <div className="workspace-groups" ref={results}>{groups.map(renderSection)}</div>}
+          : <AccordionGroup expanded={expanded} onChange={setExpanded}>
+            <div className="workspace-groups" ref={results}>{sections.map(renderSection)}</div>
+          </AccordionGroup>}
   </section>;
 }

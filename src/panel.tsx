@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { FormEvent, MouseEvent } from "react";
+import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowDownToLine, ArrowLeft, Ellipsis, Info, Link2, PanelsTopLeft, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import "./reui/theme.css";
@@ -17,8 +17,9 @@ import { Tooltip } from "./reui/tooltip/tooltip";
 import { Notifications, toast } from "./reui/sonner/sonner";
 import { DriveSyncControls } from "./drive-sync-controls";
 import { InlineNameEditor } from "./inline-name-editor";
+import { NameButton, RENAME_SHORTCUT_LABEL } from "./name-button";
 import { WorkspaceDetails } from "./workspace-details";
-import { Highlight, WorkspaceBrowser } from "./workspace-browser";
+import { Highlight, WorkspaceBrowser, sectionButton } from "./workspace-browser";
 import { SearchField } from "./reui/search-field/search-field";
 import { navigateResults } from "./result-navigation";
 import { indexWorkspaces, searchWorkspaces } from "./workspace-search";
@@ -26,6 +27,7 @@ import type { WorkspaceMatch } from "./workspace-search";
 import { useWorkspaces } from "./use-workspaces";
 import type { Workspace } from "./use-workspaces";
 import { BACKUP_FILE_LIMIT, MESSAGE, MOVE_REQUEST_KEY } from "../extension/workspace-model.js";
+import { GENERAL_SECTION } from "../extension/workspace-catalog.js";
 
 type EditorState =
   | { type: "link"; workspace: Workspace }
@@ -50,6 +52,13 @@ interface WorkspaceActionResult {
   warning?: string;
 }
 
+interface WorkspaceDraft {
+  name: string;
+  capture: boolean;
+  suggested: boolean;
+  sectionId: string;
+}
+
 const DIALOG_TITLE = {
   link: "Vincular esta ventana",
   remove: "Eliminar espacio",
@@ -63,8 +72,6 @@ const DIALOG_SUCCESS = {
 const BACKUP_LIMIT_MB = BACKUP_FILE_LIMIT / (1024 * 1024);
 const DOWNLOAD_URL_LIFETIME_MS = 1000;
 const TOAST_DURATION_MS = 4000;
-const NAME_CLICK_DELAY_MS = 450;
-const IS_MAC = navigator.platform.includes("Mac");
 
 function saveBackup(backup: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
@@ -92,13 +99,6 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
   onEdit: (type: "rename" | "link" | "remove" | "details") => void;
 }) {
   const { workspace } = match;
-  const singleClick = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const clearSingleClick = () => clearTimeout(singleClick.current);
-  useLayoutEffect(() => {
-    if (editing || busy) clearTimeout(singleClick.current);
-    return () => clearTimeout(singleClick.current);
-  }, [editing, busy]);
-
   const state = workspace.current ? "Esta ventana" : workspace.open ? "Abierto" : "Guardado";
   const tabCount = workspace.tabCount === 1 ? "1 pestaña" : `${workspace.tabCount} pestañas`;
   const items = [
@@ -110,34 +110,10 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
     { label: "Eliminar espacio", icon: <Trash2 size={14} />, onSelect: () => onEdit("remove"), destructive: true, separatorBefore: true, disabled: busy },
   ];
 
-  function nameWasClicked(event: MouseEvent<HTMLButtonElement>) {
-    clearSingleClick();
-    if (event.detail === 0 || !(event.target instanceof Element) || !event.target.closest("[data-workspace-name]")) {
-      onOpen();
-      return;
-    }
-    if (event.detail === 1) singleClick.current = setTimeout(onOpen, NAME_CLICK_DELAY_MS);
-  }
-
   return <div className="workspace-row">
     {editing ? <InlineNameEditor label="Nombre del espacio" initialName={workspace.name} onSave={onSaveName} onClose={onStopEditing} /> :
-      <Button data-result className="workspace-open" variant="ghost" fluidLabel disabled={busy}
-        onPointerDown={clearSingleClick} onClick={nameWasClicked}
-        onDoubleClick={(event) => {
-          if (canRename && event.target instanceof Element && event.target.closest("[data-workspace-name]")) {
-            clearSingleClick();
-            onEdit("rename");
-          }
-        }}
-        onKeyDown={(event) => {
-          const renameShortcut = IS_MAC ? event.metaKey && event.key === "Enter" : event.key === "F2";
-          if (!renameShortcut) return;
-          event.preventDefault();
-          if (!canRename) return;
-          clearSingleClick();
-          onEdit("rename");
-        }}
-        aria-keyshortcuts={canRename ? (IS_MAC ? "Meta+Enter" : "F2") : undefined}
+      <NameButton data-result className="workspace-open" variant="ghost" fluidLabel disabled={busy}
+        onClick={onOpen} onRename={canRename ? () => onEdit("rename") : undefined}
         aria-label={`Abrir ${workspace.name}, ${state}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
         <span className="workspace-copy">
           <strong className="workspace-name" data-workspace-name title={`${workspace.name} · Doble clic para renombrar`}>
@@ -150,7 +126,7 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
         <Badge className="workspace-status" size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>
           {state}
         </Badge>
-      </Button>}
+      </NameButton>}
     {!editing && <Tooltip content="Ver pestañas" side="left">
       <Button className="workspace-meta" variant="ghost" size="sm" disabled={busy}
         aria-label={`Ver pestañas de ${workspace.name}, ${tabCount}`} aria-haspopup="dialog"
@@ -299,7 +275,7 @@ function Panel() {
   const { workspaces, catalog, loading, listError, refresh, request } = useWorkspaces();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchReset, setSearchReset] = useState(0);
-  const [workspaceDraft, setWorkspaceDraft] = useState<{ name: string; capture: boolean; suggested: boolean } | null>(null);
+  const [workspaceDraft, setWorkspaceDraft] = useState<WorkspaceDraft | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTrigger = useRef<HTMLButtonElement>(null);
   const settingsTitle = useRef<HTMLHeadingElement>(null);
@@ -314,20 +290,23 @@ function Panel() {
   const [dialogError, setDialogError] = useState("");
   const returnFocus = useRef<HTMLElement | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
-  const workspaceFocus = useRef<{ workspaceId?: string } | null>(null);
+  const workspaceFocus = useRef<{ workspaceId: string } | Pick<WorkspaceDraft, "sectionId" | "capture"> | null>(null);
   const hasCurrent = workspaces.some((workspace) => workspace.current);
   const editingWorkspace = Boolean(editingId || workspaceDraft);
 
   useLayoutEffect(() => {
     if (editingId || workspaceDraft || !workspaceFocus.current) return;
-    const { workspaceId } = workspaceFocus.current;
-    if (!workspaceId && busy) return;
+    const target = workspaceFocus.current;
+    if (!("workspaceId" in target) && busy) return;
     workspaceFocus.current = null;
-    if (!workspaceId) {
-      newButton.current?.focus();
+    if ("sectionId" in target) {
+      const { sectionId, capture } = target;
+      const origin = sectionId !== GENERAL_SECTION ? sectionButton(sectionId, capture ? "actions" : "create") :
+        capture && document.querySelector<HTMLButtonElement>(".workspace-create-actions [aria-haspopup=menu]");
+      (origin || newButton.current)?.focus();
       return;
     }
-    const row = document.getElementById(workspaceId)?.querySelector<HTMLButtonElement>(".workspace-open");
+    const row = document.getElementById(target.workspaceId)?.querySelector<HTMLButtonElement>(".workspace-open");
     const search = document.querySelector<HTMLInputElement>('input[aria-keyshortcuts="/"]');
     (row ?? search ?? newButton.current)?.focus();
   }, [editingId, workspaceDraft, busy]);
@@ -425,12 +404,12 @@ function Panel() {
       { inDialog: true, afterSuccess: closeDialog });
   }
 
-  function startWorkspaceDraft(capture: boolean) {
+  function startWorkspaceDraft(capture: boolean, sectionId: string = GENERAL_SECTION) {
     return perform(() => request<{ name: string }>(MESSAGE.NEXT_WORKSPACE_NAME), () => undefined, {
       afterSuccess: ({ name }) => {
         setSearchReset((value) => value + 1);
         setEditingId(null);
-        setWorkspaceDraft({ name, capture, suggested: true });
+        setWorkspaceDraft({ name, capture, suggested: true, sectionId });
       },
     });
   }
@@ -440,6 +419,7 @@ function Panel() {
     const usesSuggestion = workspaceDraft.suggested && name === workspaceDraft.name;
     const { id } = await request<{ id: string }>(MESSAGE.CREATE, {
       capture: workspaceDraft.capture,
+      sectionId: workspaceDraft.sectionId,
       name: usesSuggestion ? undefined : name,
       suggestedName: usesSuggestion ? workspaceDraft.name : undefined,
     });
@@ -449,7 +429,10 @@ function Panel() {
   }
 
   function closeWorkspaceDraft(restoreFocus: boolean) {
-    if (restoreFocus) workspaceFocus.current ??= {};
+    if (restoreFocus && workspaceDraft) {
+      const { sectionId, capture } = workspaceDraft;
+      workspaceFocus.current ??= { sectionId, capture };
+    }
     setWorkspaceDraft(null);
   }
 
@@ -465,7 +448,6 @@ function Panel() {
 
   async function changeCatalog(command: Record<string, unknown>) {
     await request(MESSAGE.UPDATE_CATALOG, { command });
-    await refresh();
   }
 
   function removeWorkspace(workspace: Workspace, confirmation?: RemovalConfirmation) {
@@ -521,9 +503,14 @@ function Panel() {
     </Alert>}
 
     <WorkspaceBrowser workspaces={workspaces} catalog={catalog} loading={loading} listError={listError} busy={busy}
-      workspaceDraft={workspaceDraft && <InlineNameEditor label="Nombre del espacio" initialName={workspaceDraft.name}
-        creating onSave={saveWorkspaceDraft} onClose={closeWorkspaceDraft} />}
-      createFromSearch={(name) => setWorkspaceDraft({ name, capture: false, suggested: false })}
+      workspaceDraft={workspaceDraft && {
+        sectionId: workspaceDraft.sectionId,
+        renderEditor: (saveBlockedReason) => <InlineNameEditor label="Nombre del espacio" initialName={workspaceDraft.name}
+          creating saveBlockedReason={saveBlockedReason} onSave={saveWorkspaceDraft} onClose={closeWorkspaceDraft} />,
+      }}
+      createFromSearch={(name) => setWorkspaceDraft({ name, capture: false, suggested: false, sectionId: GENERAL_SECTION })}
+      createInSection={(sectionId, capture) => void startWorkspaceDraft(capture, sectionId)}
+      canCapture={!hasCurrent}
       editingId={editingId} searchReset={searchReset} openWorkspace={(workspace) => void workspaceAction("open", workspace)}
       changeCatalog={changeCatalog} organize={(command, message) => void perform(() => changeCatalog(command), () => message)}
       renderRow={(match, organization) => {
@@ -578,8 +565,9 @@ function Panel() {
       { id: "shortcuts", title: "Atajos de teclado", content: <dl className="workspace-activity">
         <dt>Buscar</dt><dd><kbd>/</kbd></dd>
         <dt>Recorrer espacios</dt><dd><kbd>↑ ↓</kbd></dd>
+        <dt>Plegar o desplegar sección</dt><dd><kbd>Espacio</kbd></dd>
         <dt>Abrir o guardar</dt><dd><kbd>Enter</kbd></dd>
-        <dt>Renombrar</dt><dd><kbd>{IS_MAC ? "⌘ Enter" : "F2"}</kbd></dd>
+        <dt>Renombrar</dt><dd><kbd>{RENAME_SHORTCUT_LABEL}</kbd></dd>
         <dt>Cancelar o volver</dt><dd><kbd>Esc</kbd></dd>
       </dl> }]} />
     </section>}
