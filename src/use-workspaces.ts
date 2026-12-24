@@ -18,6 +18,7 @@ export interface WorkspaceActivity {
 }
 
 export interface Catalog {
+  generalIndex?: number;
   sections: { id: string; name: string }[];
   /** Las instalaciones anteriores no registraban el estado de los encabezados. */
   expanded?: Record<string, boolean>;

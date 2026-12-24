@@ -24,7 +24,7 @@ NEXT_DESK_GOOGLE_CLIENT_ID=ID_DEL_CLIENTE.apps.googleusercontent.com
 
 Ejecutá `pnpm build` o, si ya tenés el panel compilado, `node scripts/prepare-drive.mjs --local`. Ambos generan `extension/manifest.json` desde `manifest.template.json`. Git ignora tanto el resultado como `.env.local`. Para cambiar el manifiesto base, editá la plantilla.
 
-En `chrome://extensions`, recargá Next Desk desde la misma carpeta `extension/` para conservar el ID y los espacios locales. Abrí **Sincronización con Google Drive → Conectar Google Drive**. La extensión pide permiso, carga los espacios de ese equipo y busca las copias de otros equipos.
+En `chrome://extensions`, recargá Next Desk desde la misma carpeta `extension/` para conservar el ID y los espacios locales. Hacé clic en el avatar junto a Ajustes y elegí **Conectar Google Drive**. La extensión pide permiso, carga los espacios de ese equipo y busca las copias de otros equipos.
 
 Si antes usabas `NEXT_DESK_DRIVE_TARGET=pilot`, guardá tu ID en `.env.local` antes de actualizar el repositorio. El modo piloto sigue disponible para una prueba puntual y la siguiente compilación vuelve a usar la configuración local. Para volver al uso sin Drive, desconectá la cuenta, quitá la variable de `.env.local`, compilá y recargá la extensión.
 

@@ -120,12 +120,17 @@ body {
 .backup-actions > button { justify-self: start; }
 
 .drive-sync { display: grid; gap: var(--space-3); font-size: var(--text-sm); }
-.drive-sync p { margin: 0; }
+.drive-sync p { margin: 0; overflow-wrap: anywhere; }
 .drive-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .drive-sync-note { color: var(--text-secondary); font-size: var(--text-xs); }
 
 .drive-sync-note a { color: var(--accent-text); text-underline-offset: .2em; }
 
+.panel-tools { display: flex; }
+@media (max-width: 19.99rem) {
+  .panel { padding-inline: var(--space-2); }
+  .workspace-create-actions [data-slot="button-group"] > button:first-child svg { display: none; }
+}
 .workspace-create-actions {
   display: flex;
   inline-size: 100%;
@@ -182,6 +187,8 @@ body {
   margin: 0;
   font-size: var(--text-sm);
 }
+.shortcut-list { grid-template-columns: minmax(0, 1fr) max-content; }
+.shortcut-list dd { text-align: end; }
 .workspace-activity dt { color: var(--text-secondary); }
 .workspace-activity dd { margin: 0; }
 .workspace-activity time { font-variant-numeric: tabular-nums; }
@@ -251,7 +258,7 @@ body {
 .workspace-draggable:active,
 .workspace-draggable .workspace-open:active,
 .section-draggable .workspace-section-name:active { cursor: grabbing; }
-.section-draggable { position: relative; }
+.workspace-group[data-drop-edge] { position: relative; }
 .section-draggable button[aria-haspopup] { cursor: pointer; }
 [data-dragging="true"] { opacity: .55; }
 .workspace-group[data-drop-edge="inside"] { background: var(--accent-subtle); }

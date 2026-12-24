@@ -103,7 +103,7 @@ test("uses the private Drive folder and reconciles a retried upload over HTTP", 
       response.writeHead(status, { "Content-Type": "application/json" });
       response.end(JSON.stringify(data));
     };
-    if (url.pathname.endsWith("/about")) return answer(200, { user: { permissionId: "account" } });
+    if (url.pathname.endsWith("/about")) return answer(200, { user: { permissionId: "account", photoLink: "https://lh3.googleusercontent.com/avatar" } });
     if (url.pathname.endsWith("/generateIds")) return answer(200, { ids: [fileId] });
     if (request.method === "GET" && url.pathname.endsWith("/files")) {
       return url.searchParams.has("pageToken") ? answer(200, { files: [{ id: fileId, appProperties: metadata.appProperties }] })
@@ -133,7 +133,7 @@ test("uses the private Drive folder and reconciles a retried upload over HTTP", 
   try {
     const server = `http://127.0.0.1:${endpoint.address().port}`;
     const drive = openGoogleDrive(token, { fetcher: (url, options) => fetch(`${server}${url.pathname}${url.search}`, options) });
-    assert.deepEqual(await drive.account(), { id: "account", email: "" });
+    assert.deepEqual(await drive.account(), { id: "account", email: "", photoLink: "https://lh3.googleusercontent.com/avatar" });
     assert.equal(await drive.allocateFileId(), fileId);
     await assert.rejects(drive.writeDeviceFile(fileId, actor, JSON.stringify(document), false), { status: 503 });
     await drive.writeDeviceFile(fileId, actor, JSON.stringify(document), false);

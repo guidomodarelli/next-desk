@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowDownToLine, ArrowLeft, Ellipsis, Info, Link2, PanelsTopLeft, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, CircleQuestionMark, Ellipsis, Info, Link2, PanelsTopLeft, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import "./reui/theme.css";
 import "./panel.css";
 import { Accordion } from "./reui/accordion/accordion";
@@ -15,7 +15,7 @@ import { FileDropzone } from "./reui/file-dropzone/file-dropzone";
 import { SplitButton } from "./reui/split-button/split-button";
 import { Tooltip } from "./reui/tooltip/tooltip";
 import { Notifications, toast } from "./reui/sonner/sonner";
-import { DriveSyncControls } from "./drive-sync-controls";
+import { DriveAvatar, DriveSyncControls } from "./drive-sync-controls";
 import { InlineNameEditor } from "./inline-name-editor";
 import { NameButton, RENAME_SHORTCUT_LABEL } from "./name-button";
 import { WorkspaceDetails } from "./workspace-details";
@@ -44,6 +44,7 @@ interface Recovery {
 }
 
 type DialogState = EditorState
+  | { type: "drive" | "shortcuts" }
   | { type: "details"; workspace: Workspace }
   | { type: "move"; tabId: number }
   | { type: "recover"; recovery: Recovery; workspace: Workspace };
@@ -413,7 +414,7 @@ function Panel() {
 
   async function submitDialog() {
     const selection = dialog?.selection;
-    if (!selection || selection.type === "move" || selection.type === "recover" || selection.type === "details") return;
+    if (selection?.type !== "remove" && selection?.type !== "link") return;
     if (selection.type === "remove") {
       await removeWorkspace(selection.workspace, selection.confirmation);
       return;
@@ -516,12 +517,26 @@ function Panel() {
           onClick={() => void startWorkspaceDraft(false)}>
           <Plus size={16} aria-hidden="true" /> Nuevo espacio
         </Button>}
-        <Tooltip content="Ajustes" side="left">
-          <Button ref={settingsTrigger} size="icon" variant="ghost" disabled={busy}
-            type="button" aria-label="Ajustes" onClick={() => showSettings(true)}>
-            <Settings size={17} aria-hidden="true" />
-          </Button>
-        </Tooltip>
+        <div className="panel-tools">
+          <Tooltip content="Sincronización con Google Drive" side="bottom" disabled={dialog?.open}>
+            <Button size="icon" variant="ghost" aria-label="Sincronización con Google Drive" aria-haspopup="dialog"
+              onClick={(event) => openDialog({ type: "drive" }, event.currentTarget)}>
+              <DriveAvatar request={request} />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Atajos de teclado" side="bottom" disabled={dialog?.open}>
+            <Button size="icon" variant="ghost" aria-label="Atajos de teclado" aria-haspopup="dialog"
+              onClick={(event) => openDialog({ type: "shortcuts" }, event.currentTarget)}>
+              <CircleQuestionMark size={18} aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Ajustes" side="left">
+            <Button ref={settingsTrigger} size="icon" variant="ghost" disabled={busy}
+              type="button" aria-label="Ajustes" onClick={() => showSettings(true)}>
+              <Settings size={17} aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        </div>
       </header>
 
     {listError && <Alert tone="danger" title={listError}>
@@ -587,17 +602,23 @@ function Panel() {
         disabled={busy} label="Importar copia" dropLabel="Soltá la copia"
         description="Los espacios de la copia se agregan a tu lista."
         note={`JSON de hasta ${BACKUP_LIMIT_MB} MB`} onUpload={importBackup} />
-    </div> }, { id: "drive-sync", title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> },
-      { id: "shortcuts", title: "Atajos de teclado", content: <dl className="workspace-activity">
-        <dt>Buscar</dt><dd><kbd>/</kbd></dd>
-        <dt>Recorrer espacios</dt><dd><kbd>↑ ↓</kbd></dd>
-        <dt>Plegar o desplegar sección</dt><dd><kbd>Espacio</kbd></dd>
-        <dt>Abrir o guardar</dt><dd><kbd>Enter</kbd></dd>
-        <dt>Renombrar</dt><dd><kbd>{RENAME_SHORTCUT_LABEL}</kbd></dd>
-        <dt>Cancelar o volver</dt><dd><kbd>Esc</kbd></dd>
-      </dl> }]} />
+    </div> }]} />
     </section>}
 
+    {(dialog?.selection.type === "drive" || dialog?.selection.type === "shortcuts") &&
+      <Dialog key={dialog.version} open={dialog.open} onOpenChange={(open) => { if (!open) closeDialog(); }}>
+        <DialogContent title={dialog.selection.type === "drive" ? "Sincronización con Google Drive" : "Atajos de teclado"}
+          closeLabel="Cerrar diálogo" className="workspace-dialog" onCloseAutoFocus={restoreFocus}>
+          {dialog.selection.type === "drive" ? <DriveSyncControls request={request} /> : <dl className="workspace-activity shortcut-list">
+            <dt>Buscar</dt><dd><kbd>/</kbd></dd>
+            <dt>Recorrer espacios</dt><dd><kbd>↑ ↓</kbd></dd>
+            <dt>Plegar o desplegar sección</dt><dd><kbd>Espacio</kbd></dd>
+            <dt>Abrir o guardar</dt><dd><kbd>Enter</kbd></dd>
+            <dt>Renombrar</dt><dd><kbd>{RENAME_SHORTCUT_LABEL}</kbd></dd>
+            <dt>Cancelar o volver</dt><dd><kbd>Esc</kbd></dd>
+          </dl>}
+        </DialogContent>
+      </Dialog>}
     {dialog?.selection.type === "move" &&
       <MovePicker key={dialog.version} open={dialog.open} busy={busy} onDismiss={closeDialog} restoreFocus={restoreFocus}
         error={dialogError} destinations={workspaces.filter((workspace) => !workspace.current)}

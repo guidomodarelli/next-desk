@@ -528,3 +528,26 @@ test("recargar Next Desk conserva ventanas con páginas idénticas y repone sus 
     }
   }
 });
+
+test("una sección puede pasar delante de General y conserva su posición al recargar", async (testContext) => {
+  const { page, button, createSection } = await openPanel(testContext);
+  await createSection("Estudio");
+  await createSection("Clientes");
+  const order = () => page.locator(".workspace-groups > section").evaluateAll((sections) =>
+    sections.map((section) => section.getAttribute("aria-label")));
+  assert.deepEqual(await order(), ["General", "Estudio", "Clientes"]);
+  await button("Clientes").dragTo(button("General"), { targetPosition: { x: 12, y: 3 } });
+  await page.waitForFunction(() => document.querySelector(".workspace-groups > section")?.ariaLabel === "Clientes",
+    undefined, { timeout: 2000 });
+  await page.reload();
+  await button("Clientes").waitFor();
+  assert.deepEqual(await order(), ["Clientes", "General", "Estudio"]);
+  await button("Acciones de sección Estudio").click();
+  await page.getByRole("menuitem", { name: "Mover sección arriba" }).click();
+  await page.waitForFunction(() => document.querySelector(".workspace-groups > section:last-child")?.ariaLabel === "General");
+  assert.deepEqual(await order(), ["Clientes", "Estudio", "General"]);
+  await button("Acciones de sección Clientes").click();
+  await page.getByRole("menuitem", { name: "Disolver sección" }).click();
+  await button("Clientes").waitFor({ state: "hidden" });
+  assert.deepEqual(await order(), ["Estudio", "General"]);
+});
