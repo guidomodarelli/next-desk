@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowDownToLine, ArrowLeft, Ellipsis, Info, Link2, PanelsTopLeft, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, CircleQuestionMark, Ellipsis, Info, Link2, PanelsTopLeft, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import "./reui/theme.css";
 import "./panel.css";
 import { Accordion } from "./reui/accordion/accordion";
@@ -12,10 +12,12 @@ import { Dialog, DialogClose, DialogContent } from "./reui/dialog/dialog";
 import { DropdownMenu } from "./reui/dropdown-menu/dropdown-menu";
 import { EmptyState } from "./reui/empty-state/empty-state";
 import { FileDropzone } from "./reui/file-dropzone/file-dropzone";
+import { Kbd } from "./reui/kbd/kbd";
+import { Popover, PopoverContent, PopoverTrigger } from "./reui/popover/popover";
 import { SplitButton } from "./reui/split-button/split-button";
 import { Tooltip } from "./reui/tooltip/tooltip";
 import { Notifications, toast } from "./reui/sonner/sonner";
-import { DriveSyncControls } from "./drive-sync-controls";
+import { DriveAvatar, DriveSyncControls } from "./drive-sync-controls";
 import { InlineNameEditor } from "./inline-name-editor";
 import { NameButton, RENAME_SHORTCUT_LABEL } from "./name-button";
 import { WorkspaceDetails } from "./workspace-details";
@@ -44,6 +46,7 @@ interface Recovery {
 }
 
 type DialogState = EditorState
+  | { type: "shortcuts" }
   | { type: "details"; workspace: Workspace }
   | { type: "move"; tabId: number }
   | { type: "recover"; recovery: Recovery; workspace: Workspace };
@@ -295,12 +298,13 @@ function Panel() {
   const [searchReset, setSearchReset] = useState(0);
   const [workspaceDraft, setWorkspaceDraft] = useState<WorkspaceDraft | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
   const settingsTitle = useRef<HTMLHeadingElement>(null);
 
   function showSettings(open: boolean) {
     setSettingsOpen(open);
-    requestAnimationFrame(() => (open ? settingsTitle.current : settingsTrigger.current)?.focus());
+    requestAnimationFrame(() => (open ? settingsTitle.current : accountTrigger.current)?.focus());
   }
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -413,7 +417,7 @@ function Panel() {
 
   async function submitDialog() {
     const selection = dialog?.selection;
-    if (!selection || selection.type === "move" || selection.type === "recover" || selection.type === "details") return;
+    if (selection?.type !== "remove" && selection?.type !== "link") return;
     if (selection.type === "remove") {
       await removeWorkspace(selection.workspace, selection.confirmation);
       return;
@@ -516,12 +520,36 @@ function Panel() {
           onClick={() => void startWorkspaceDraft(false)}>
           <Plus size={16} aria-hidden="true" /> Nuevo espacio
         </Button>}
-        <Tooltip content="Ajustes" side="left">
-          <Button ref={settingsTrigger} size="icon" variant="ghost" disabled={busy}
-            type="button" aria-label="Ajustes" onClick={() => showSettings(true)}>
-            <Settings size={17} aria-hidden="true" />
-          </Button>
-        </Tooltip>
+        <div className="panel-tools">
+          <Tooltip content="Atajos de teclado" side="bottom" passThrough disabled={dialog?.open}>
+            <Button size="icon" variant="ghost" aria-label="Atajos de teclado" aria-haspopup="dialog"
+              onClick={(event) => openDialog({ type: "shortcuts" }, event.currentTarget)}>
+              <CircleQuestionMark size={18} aria-hidden="true" />
+            </Button>
+          </Tooltip>
+          <Popover open={accountOpen} onOpenChange={setAccountOpen}>
+            <Tooltip content="Menú de usuario" side="bottom" passThrough disabled={accountOpen}>
+              <PopoverTrigger asChild>
+                <Button ref={accountTrigger} size="icon" variant="ghost" aria-label="Menú de usuario">
+                  <DriveAvatar request={request} />
+                </Button>
+              </PopoverTrigger>
+            </Tooltip>
+            <PopoverContent aria-label="Menú de usuario" className="account-menu"
+              onCloseAutoFocus={(event) => { if (settingsOpen) event.preventDefault(); }}>
+              <div className="account-sync">
+                <h2>Google Drive</h2>
+                <DriveSyncControls request={request} />
+              </div>
+              <Button variant="ghost" disabled={busy} onClick={() => {
+                setAccountOpen(false);
+                showSettings(true);
+              }}>
+                <Settings size={16} aria-hidden="true" /> Ajustes
+              </Button>
+            </PopoverContent>
+          </Popover>
+        </div>
       </header>
 
     {listError && <Alert tone="danger" title={listError}>
@@ -587,17 +615,23 @@ function Panel() {
         disabled={busy} label="Importar copia" dropLabel="Soltá la copia"
         description="Los espacios de la copia se agregan a tu lista."
         note={`JSON de hasta ${BACKUP_LIMIT_MB} MB`} onUpload={importBackup} />
-    </div> }, { id: "drive-sync", title: "Sincronización con Google Drive", content: <DriveSyncControls request={request} /> },
-      { id: "shortcuts", title: "Atajos de teclado", content: <dl className="workspace-activity">
-        <dt>Buscar</dt><dd><kbd>/</kbd></dd>
-        <dt>Recorrer espacios</dt><dd><kbd>↑ ↓</kbd></dd>
-        <dt>Plegar o desplegar sección</dt><dd><kbd>Espacio</kbd></dd>
-        <dt>Abrir o guardar</dt><dd><kbd>Enter</kbd></dd>
-        <dt>Renombrar</dt><dd><kbd>{RENAME_SHORTCUT_LABEL}</kbd></dd>
-        <dt>Cancelar o volver</dt><dd><kbd>Esc</kbd></dd>
-      </dl> }]} />
+    </div> }]} />
     </section>}
 
+    {dialog?.selection.type === "shortcuts" &&
+      <Dialog key={dialog.version} open={dialog.open} onOpenChange={(open) => { if (!open) closeDialog(); }}>
+        <DialogContent title="Atajos de teclado"
+          closeLabel="Cerrar diálogo" className="workspace-dialog" onCloseAutoFocus={restoreFocus}>
+          <dl className="workspace-activity shortcut-list">
+            <dt>Buscar</dt><dd><Kbd>/</Kbd></dd>
+            <dt>Recorrer espacios</dt><dd><Kbd>↑</Kbd><Kbd>↓</Kbd></dd>
+            <dt>Plegar o desplegar sección</dt><dd><Kbd>Espacio</Kbd></dd>
+            <dt>Abrir o guardar</dt><dd><Kbd>Enter</Kbd></dd>
+            <dt>Renombrar</dt><dd>{RENAME_SHORTCUT_LABEL.split(" ").map((key) => <Kbd key={key}>{key}</Kbd>)}</dd>
+            <dt>Cancelar o volver</dt><dd><Kbd>Esc</Kbd></dd>
+          </dl>
+        </DialogContent>
+      </Dialog>}
     {dialog?.selection.type === "move" &&
       <MovePicker key={dialog.version} open={dialog.open} busy={busy} onDismiss={closeDialog} restoreFocus={restoreFocus}
         error={dialogError} destinations={workspaces.filter((workspace) => !workspace.current)}

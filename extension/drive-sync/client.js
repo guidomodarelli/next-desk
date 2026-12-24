@@ -45,9 +45,9 @@ export function openGoogleDrive(token, { fetcher = fetch } = {}) {
   }
 
   async function account() {
-    const { user } = await request("read account", `${DRIVE_PATH}/about`, { fields: "user(permissionId,emailAddress)" });
+    const { user } = await request("read account", `${DRIVE_PATH}/about`, { fields: "user(permissionId,emailAddress,photoLink)" });
     if (typeof user?.permissionId !== "string" || !user.permissionId) throw new DriveRequestError("read account");
-    return { id: user.permissionId, email: user.emailAddress ?? "" };
+    return { id: user.permissionId, email: user.emailAddress ?? "", photoLink: user.photoLink ?? "" };
   }
 
   async function listDeviceFiles() {

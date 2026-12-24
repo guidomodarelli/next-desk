@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Cloud } from "lucide-react";
+import { Avatar } from "./reui/avatar/avatar";
+import { CircleUserRound, Cloud } from "lucide-react";
 import { Alert } from "./reui/alert/alert";
 import { Button } from "./reui/button/button";
 import { Skeleton } from "./reui/skeleton/skeleton";
@@ -11,6 +12,7 @@ interface DriveStatus {
   configured: boolean;
   enabled: boolean;
   account: string;
+  photoLink?: string;
   lastSyncedAt: number | null;
   deferredCount: number;
   busy: boolean;
@@ -26,13 +28,21 @@ type Request = <Result>(type: string, payload?: Record<string, unknown>) => Prom
 const SKELETON_DELAY_MS = 200;
 const DATE_FORMAT = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" });
 
-export function DriveSyncControls({ request }: { request: Request }) {
+interface StoredAccount {
+  enabled: boolean;
+  account?: { email: string; photoLink?: string } | null;
+}
+
+function accountChanged(change: chrome.storage.StorageChange) {
+  const previous = change.oldValue as StoredAccount | undefined;
+  const current = change.newValue as StoredAccount | undefined;
+  return current?.enabled !== previous?.enabled || current?.account?.email !== previous?.account?.email ||
+    current?.account?.photoLink !== previous?.account?.photoLink;
+}
+
+function useDriveStatus(request: Request, accountOnly = false) {
   const [status, setStatus] = useState<DriveStatus>();
   const [readError, setReadError] = useState("");
-  const [showSkeleton, setShowSkeleton] = useState(false);
-  const [action, setAction] = useState("");
-  const [actionError, setActionError] = useState("");
-  const pending = useRef(false);
   const refreshVersion = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -50,7 +60,10 @@ export function DriveSyncControls({ request }: { request: Request }) {
 
   useEffect(() => {
     function onStorageChange(changes: Record<string, chrome.storage.StorageChange>) {
-      if (changes[DRIVE_SYNC_STATE] || changes[DRIVE_SYNC_STATUS]) void refresh();
+      const state = changes[DRIVE_SYNC_STATE];
+      if (accountOnly) {
+        if (state && accountChanged(state)) void refresh();
+      } else if (state || changes[DRIVE_SYNC_STATUS]) void refresh();
     }
     chrome.storage.onChanged.addListener(onStorageChange);
     void refresh();
@@ -58,7 +71,24 @@ export function DriveSyncControls({ request }: { request: Request }) {
       refreshVersion.current += 1;
       chrome.storage.onChanged.removeListener(onStorageChange);
     };
-  }, [refresh]);
+  }, [refresh, accountOnly]);
+
+  return { status, readError, refresh };
+}
+
+export function DriveAvatar({ request }: { request: Request }) {
+  const { status } = useDriveStatus(request, true);
+  if (!status?.enabled || !status.configured) return <CircleUserRound size={20} aria-hidden="true" />;
+  const src = status.photoLink?.startsWith("https://") ? status.photoLink : undefined;
+  return <Avatar key={src} src={src} fallback={status.account.slice(0, 1).toUpperCase() || <CircleUserRound size={18} />} />;
+}
+
+export function DriveSyncControls({ request }: { request: Request }) {
+  const { status, readError, refresh } = useDriveStatus(request);
+  const [showSkeleton, setShowSkeleton] = useState(false);
+  const [action, setAction] = useState("");
+  const [actionError, setActionError] = useState("");
+  const pending = useRef(false);
 
   async function run(type: string) {
     if (pending.current) return;
@@ -112,7 +142,7 @@ export function DriveSyncControls({ request }: { request: Request }) {
             onClick={() => void run(MESSAGE.DRIVE_SYNC)}>Sincronizar ahora</Button>
           {status.message && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(MESSAGE.DRIVE_CONNECT)}>Volver a conectar</Button>}
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(MESSAGE.DRIVE_DISCONNECT)}>Desconectar</Button>
-        </> : <Button variant="secondary" size="sm" loading={action === MESSAGE.DRIVE_CONNECT} disabled={status.busy && !action}
+        </> : <Button size="sm" loading={action === MESSAGE.DRIVE_CONNECT} disabled={status.busy && !action}
           onClick={() => void run(MESSAGE.DRIVE_CONNECT)}><Cloud size={14} aria-hidden="true" /> Conectar Google Drive</Button>}
       </div>
     </>}

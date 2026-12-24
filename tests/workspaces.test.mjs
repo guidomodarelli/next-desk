@@ -20,6 +20,7 @@ async function until(check, reason) {
 }
 
 async function openSettings(panel) {
+  await panel.getByRole("button", { name: "Menú de usuario" }).click();
   await panel.getByRole("button", { name: "Ajustes" }).click();
   await panel.getByRole("heading", { name: "Ajustes" }).waitFor();
 }
@@ -131,14 +132,13 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
       });
     }
     assert.equal(await panel.getByRole("button", { name: "Copia de seguridad" }).count(), 0);
-    await openSettings(panel);
-    const synchronization = panel.getByRole("button", { name: "Sincronización con Google Drive" });
+    const synchronization = panel.getByRole("button", { name: "Menú de usuario" });
     const status = panel.getByText(/cargá una versión de Next Desk con un cliente OAuth configurado/);
     const loadingDrive = panel.getByRole("status", { name: "Consultando Google Drive" });
     await synchronization.click();
     await status.waitFor();
     assert.equal(await loadingDrive.count(), 0);
-    await synchronization.click();
+    await panel.keyboard.press("Escape");
     await status.waitFor({ state: "detached" });
     await panel.evaluate(() => {
       // Hold delivery of the real worker result to exercise a slow Chrome message.
@@ -163,7 +163,8 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     });
     await status.waitFor();
     await loadingDrive.waitFor({ state: "detached" });
-    await closeSettings(panel);
+    await panel.keyboard.press("Escape");
+    await status.waitFor({ state: "detached" });
 
     const source = await panel.evaluate(async (origin) => {
       const { id: sourceId } = await chrome.windows.getCurrent();
@@ -785,24 +786,32 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     assert.ok(sectionHeading.weight > sizes.labelWeight);
     await search.fill("planificacion");
     assert.equal(await panel.locator("mark").textContent(), "Planificación");
-    for (const width of [320, 380, 768]) {
+    for (const width of [280, 320, 380, 768]) {
       await panel.setViewportSize({ width, height: 800 });
       const create = await panel.getByRole("button", { name: "Nuevo espacio", exact: true }).boundingBox();
-      const settings = await panel.getByRole("button", { name: "Ajustes" }).boundingBox();
+      const account = await panel.getByRole("button", { name: "Menú de usuario" }).boundingBox();
       const options = await panel.getByRole("button", { name: "Opciones de Nuevo espacio" }).boundingBox();
-      assert.ok(Math.abs(create.y - settings.y) <= 1);
+      assert.ok(Math.abs(create.y - account.y) <= 1);
+      const help = await panel.getByRole("button", { name: "Atajos de teclado" }).boundingBox();
+      assert.equal(help.y, account.y);
+      assert.equal(help.width, 32);
+      assert.equal(account.width, 32);
+      assert.ok(help.x + help.width <= account.x);
+      assert.equal(await panel.getByRole("button", { name: "Ajustes" }).count(), 0);
       assert.equal(create.y, options.y);
       assert.ok(Math.abs(create.x + create.width - options.x) <= 1);
-      assert.ok(create.width < width / 2);
+      assert.ok(options.x + options.width <= help.x);
+      if (width >= 320) assert.ok(create.width < width / 2);
       assert.equal(create.height, 32);
       assert.equal(options.width, 32);
-      assert.equal(settings.height, 32);
+      assert.equal(account.height, 32);
       assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth), width);
     }
     await panel.setViewportSize({ width: 320, height: 800 });
-    const settingsIcon = panel.getByRole("button", { name: "Ajustes", exact: true });
+    const accountIcon = panel.getByRole("button", { name: "Menú de usuario", exact: true });
+    const helpIcon = panel.getByRole("button", { name: "Atajos de teclado", exact: true });
     const sectionIcon = panel.getByRole("button", { name: "Nueva sección", exact: true });
-    for (const [button, label] of [[settingsIcon, "Ajustes"], [sectionIcon, "Nueva sección"]]) {
+    for (const [button, label] of [[accountIcon, "Menú de usuario"], [helpIcon, "Atajos de teclado"], [sectionIcon, "Nueva sección"]]) {
       assert.equal((await button.innerText()).trim(), "");
       assert.equal((await button.boundingBox()).width, 32);
       await button.hover();
@@ -859,6 +868,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     assert.equal((await exportBackup.locator("svg").boundingBox()).width, 14);
     assert.equal(await search.isVisible(), false);
     await closeSettings(panel);
+    await until(() => accountIcon.evaluate((button) => document.activeElement === button), "Faltó devolver el foco al avatar");
     assert.equal(await search.inputValue(), "planificacion");
     assert.equal(await panel.getByRole("button", { name: /Abrir Ingeniería/ }).count(), 0);
     await search.fill("ingenieria git.example");
@@ -1138,11 +1148,17 @@ test("guarda ediciones al salir, descarta altas y permite buscar y recorrer dest
     await search.click();
     await panel.getByRole("heading", { name: "Ideas" }).waitFor();
     assert.ok(await focused(search));
-    await openSettings(panel);
     const shortcuts = panel.getByRole("button", { name: "Atajos de teclado" });
     await shortcuts.click();
     await panel.getByText("F2", { exact: true }).waitFor();
-    await shortcuts.press("Escape");
+    const keys = panel.getByRole("dialog").locator("kbd");
+    assert.deepEqual(await keys.allTextContents(), ["/", "↑", "↓", "Espacio", "Enter", "F2", "Esc"]);
+    assert.ok(await keys.evaluateAll((keys) => keys.every((key) => {
+      const style = getComputedStyle(key);
+      return parseFloat(style.borderBottomWidth) > 0 && parseFloat(style.borderRadius) > 0;
+    })));
+    await panel.keyboard.press("Escape");
+    await until(() => focused(shortcuts), "Faltó devolver el foco a Atajos de teclado");
     await search.waitFor();
     const tabUrl = `${origin}/lectura`;
     const source = await panel.evaluate((url) => chrome.tabs.create({ active: false, url }), tabUrl);
@@ -1308,4 +1324,58 @@ test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron 
     await context?.close();
     await rm(profile, { recursive: true, force: true });
   }
+});
+
+test("el avatar recupera el enlace al reiniciar Chrome, tolera un fallo de red y se borra al desconectar", async (testContext) => {
+  const folder = await mkdtemp(resolve(tmpdir(), "next-desk-avatar-"));
+  const installation = resolve(folder, "extension");
+  const profile = resolve(folder, "profile");
+  let context;
+  testContext.after(async () => {
+    await context?.close();
+    await rm(folder, { recursive: true, force: true });
+  });
+  await cp(extension, installation, { recursive: true });
+  await writeManifest(installation, "test.apps.googleusercontent.com");
+  const photoLink = "https://lh3.googleusercontent.com/avatar";
+  let offline = false;
+  async function openPanel() {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true, viewport: { width: 320, height: 640 },
+      args: ["--disable-extensions-except=" + installation, "--load-extension=" + installation],
+    });
+    context.setDefaultTimeout(5000);
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    await panel.route(photoLink, (route) => offline ? route.abort() : route.fulfill({
+      contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+    }));
+    await panel.goto(new URL("panel.html", worker.url()).href);
+    return panel;
+  }
+  const first = await openPanel();
+  await first.evaluate((photoLink) => chrome.storage.local.set({
+    driveSync: { enabled: true, account: { id: "example", email: "ana@example.com", photoLink } },
+  }), photoLink);
+  await first.locator("header img").waitFor();
+  await context.close();
+  const panel = await openPanel();
+  const account = panel.getByRole("button", { name: "Menú de usuario" });
+  const image = account.locator("img");
+  await image.waitFor();
+  assert.equal(await image.getAttribute("src"), photoLink);
+  await image.evaluate((element) => element.decode());
+  offline = true;
+  await panel.reload();
+  await account.getByText("A", { exact: true }).waitFor();
+  offline = false;
+  await panel.evaluate(() => window.dispatchEvent(new Event("online")));
+  await image.waitFor();
+  await account.click();
+  await panel.getByRole("button", { name: "Desconectar" }).click();
+  await panel.getByRole("button", { name: "Conectar Google Drive" }).waitFor();
+  assert.equal(await panel.evaluate(async () => (await chrome.storage.local.get("driveSync")).driveSync.account.photoLink), undefined);
+  await panel.keyboard.press("Escape");
+  await account.locator("svg").waitFor();
+  assert.equal(await image.count(), 0);
 });

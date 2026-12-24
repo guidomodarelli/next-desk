@@ -12,6 +12,7 @@
   text-wrap: balance;
   transform-origin: var(--radix-tooltip-content-transform-origin);
 }
+[data-radix-popper-content-wrapper]:has(> .tooltip[data-pass-through]) { pointer-events: none; }
 /* Una animación de salida mantiene activa la capa de Radix y captura Escape en el siguiente control. */
 .tooltip:not([data-state="closed"]) { animation: tooltip-enter var(--duration-fast) var(--ease-enter); }
 .tooltip[data-side="top"] { --tooltip-y: .25rem; }

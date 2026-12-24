@@ -10,9 +10,16 @@ export const CATALOG_SORT = Object.freeze({
 /** Operaciones que comparten el panel y el proceso de fondo para organizar esta instalación. */
 export const CATALOG_ACTION = Object.freeze({
   ADD_SECTION: "add-section", RENAME_SECTION: "rename-section", REMOVE_SECTION: "remove-section",
-  MOVE_SECTION: "move-section", SET_EXPANDED: "set-expanded", SORT: "sort",
+  MOVE_SECTION: "move-section-including-general", SET_EXPANDED: "set-expanded", SORT: "sort",
   ASSIGN: "assign", MOVE_WORKSPACE: "move-workspace", ORDER: "order",
 });
+
+/** General participa del orden sin convertirla en una sección editable o eliminable. */
+export function orderedSections(sections, generalIndex = 0) {
+  const ordered = [...sections];
+  ordered.splice(generalIndex, 0, { id: GENERAL_SECTION, name: "General" });
+  return ordered;
+}
 
 export function emptyCatalog() {
   return { sections: [], placements: {}, orders: {}, sorts: {}, activity: {}, expanded: {} };
@@ -85,15 +92,20 @@ export function updateCatalog(catalog, command, workspaces) {
     delete orders[sectionId];
     delete sorts[sectionId];
     delete expanded[sectionId];
-    return { ...catalog, sections: catalog.sections.filter((section) => section.id !== sectionId), placements, orders, sorts, expanded };
+    const previousIndex = catalog.generalIndex ?? 0;
+    const generalIndex = catalog.sections.findIndex((section) => section.id === sectionId) < previousIndex
+      ? previousIndex - 1 : previousIndex;
+    return { ...catalog, generalIndex, sections: catalog.sections.filter((section) => section.id !== sectionId), placements, orders, sorts, expanded };
   }
 
   if (action === CATALOG_ACTION.MOVE_SECTION) {
-    const byId = new Map(catalog.sections.map((section) => [section.id, section]));
+    const byId = new Map(orderedSections(catalog.sections, catalog.generalIndex).map((section) => [section.id, section]));
     if (!byId.has(id) || !byId.has(targetId) || id === targetId || !["before", "after"].includes(edge)) {
       throw new WorkspaceError("No se pudo cambiar el orden de las secciones.");
     }
-    return { ...catalog, sections: insertNear([...byId.keys()], id, targetId, edge).map((key) => byId.get(key)) };
+    const ordered = insertNear([...byId.keys()], id, targetId, edge);
+    return { ...catalog, generalIndex: ordered.indexOf(GENERAL_SECTION),
+      sections: ordered.filter((key) => key !== GENERAL_SECTION).map((key) => byId.get(key)) };
   }
   if (!hasSection(catalog, sectionId)) throw new WorkspaceError("Esa sección ya no está disponible.");
   if (action === CATALOG_ACTION.SET_EXPANDED && typeof command.expanded === "boolean") {

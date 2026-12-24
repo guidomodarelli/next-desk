@@ -76,6 +76,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
     const status = (await chrome.storage.session.get(DRIVE_SYNC_STATUS))[DRIVE_SYNC_STATUS] ?? INITIAL_STATUS;
     return {
       configured, enabled: state.enabled, account: state.account?.email ?? "",
+      photoLink: configured && state.enabled ? state.account?.photoLink ?? "" : "",
       lastSyncedAt: state.lastSyncedAt, deferredCount: state.deferredCount,
       busy: Boolean(operation) && status.busy, message: status.message,
     };
@@ -139,7 +140,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
       const openIds = await getOpenWorkspaceIds();
       const { workspaces: merged, observed, owned, deferredCount, conflictCount } =
         await reconcileWorkspaces(state, workspaces, documents, openIds);
-      const updated = { ...state, observed, owned, deferredCount };
+      const updated = { ...state, account, observed, owned, deferredCount };
       const changed = JSON.stringify(merged) !== JSON.stringify(workspaces);
       try {
         await chrome.storage.local.set({ ...(changed && { [STORAGE_KEY]: merged }), [DRIVE_SYNC_STATE]: updated });
@@ -211,7 +212,8 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
 
       // Pause writes before clearing the OAuth cache since a provider failure
       // should never leave cloud sync active against the user's intent.
-      await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: { ...state, enabled: false } });
+      const account = state.account && { id: state.account.id, email: state.account.email };
+      await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: { ...state, account, enabled: false } });
       enabled = false;
       localChanges.snapshotTaken();
       if (isConfigured()) {

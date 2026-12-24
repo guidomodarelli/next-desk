@@ -65,16 +65,19 @@ async function clickSectionName(toggle, name) {
   return toggle.evaluate(() => window.firstSectionFrame);
 }
 
-test("un panel actualizado permite recargar el fondo de 0.4.0 y plegar General sin perder espacios", async (testContext) => {
+for (const [version, revision] of [
+  ["0.4.0", RELEASE_040],
+  ["0.5.2 con General fija", "91fec2e4531d1c88d581d020b311b99cde919092"],
+]) test(`un panel actualizado permite recargar el fondo de ${version} y plegar General sin perder espacios`, async (testContext) => {
   // Usamos el proceso de fondo publicado para comprobar la incompatibilidad con mensajes reales.
-  if (spawnSync("git", ["cat-file", "-e", RELEASE_040]).status !== 0 &&
+  if (spawnSync("git", ["cat-file", "-e", revision]).status !== 0 &&
       execFileSync("git", ["rev-parse", "--is-shallow-repository"], { encoding: "utf8" }).trim() === "true") {
-    return testContext.skip("El clon superficial no incluye la versión 0.4.0");
+    return testContext.skip(`El clon superficial no incluye la versión ${version}`);
   }
   const root = await mkdtemp(resolve(tmpdir(), "next-desk-update-"));
   testContext.after(() => rm(root, { recursive: true, force: true }));
   const installation = resolve(root, "extension");
-  const archive = execFileSync("git", ["archive", RELEASE_040, "extension", "manifest.template.json"]);
+  const archive = execFileSync("git", ["archive", revision, "extension", "manifest.template.json"]);
   execFileSync("tar", ["-xf", "-", "-C", root], { input: archive });
   await cp(resolve(root, "manifest.template.json"), resolve(installation, "manifest.json"));
   const { context, page, button, readState, confirmName } = await openPanel(testContext, installation);
@@ -527,4 +530,27 @@ test("recargar Next Desk conserva ventanas con páginas idénticas y repone sus 
       assert.equal(after.tabs.filter((tab) => tab.windowId === windowId && tab.url.endsWith("#" + space)).length, 1);
     }
   }
+});
+
+test("una sección puede pasar delante de General y conserva su posición al recargar", async (testContext) => {
+  const { page, button, createSection } = await openPanel(testContext);
+  await createSection("Estudio");
+  await createSection("Clientes");
+  const order = () => page.locator(".workspace-groups > section").evaluateAll((sections) =>
+    sections.map((section) => section.getAttribute("aria-label")));
+  assert.deepEqual(await order(), ["General", "Estudio", "Clientes"]);
+  await button("Clientes").dragTo(button("General"), { targetPosition: { x: 12, y: 3 } });
+  await page.waitForFunction(() => document.querySelector(".workspace-groups > section")?.ariaLabel === "Clientes",
+    undefined, { timeout: 2000 });
+  await page.reload();
+  await button("Clientes").waitFor();
+  assert.deepEqual(await order(), ["Clientes", "General", "Estudio"]);
+  await button("Acciones de sección Estudio").click();
+  await page.getByRole("menuitem", { name: "Mover sección arriba" }).click();
+  await page.waitForFunction(() => document.querySelector(".workspace-groups > section:last-child")?.ariaLabel === "General");
+  assert.deepEqual(await order(), ["Clientes", "Estudio", "General"]);
+  await button("Acciones de sección Clientes").click();
+  await page.getByRole("menuitem", { name: "Disolver sección" }).click();
+  await button("Clientes").waitFor({ state: "hidden" });
+  assert.deepEqual(await order(), ["Estudio", "General"]);
 });

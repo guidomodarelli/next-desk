@@ -1,0 +1,12 @@
+.content {
+  z-index: 50;
+  inline-size: min(18rem, var(--radix-popover-content-available-width));
+  max-block-size: var(--radix-popover-content-available-height);
+  overflow: auto;
+  padding: var(--space-1);
+  border-radius: var(--reui-radius-md);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-floating);
+  font-size: var(--text-sm);
+}

@@ -20,7 +20,7 @@ import { DraggableSection, DraggableWorkspace, useWorkspaceDrag } from "./worksp
 import { indexWorkspaces, searchWorkspaces, sortWorkspaceMatches, workspaceSection } from "./workspace-search";
 import type { TextPart, WorkspaceFilter, WorkspaceMatch } from "./workspace-search";
 import type { Catalog, Workspace } from "./use-workspaces";
-import { CATALOG_ACTION, CATALOG_SORT, GENERAL_SECTION, INACTIVE_SECTION, INACTIVITY_DAYS } from "../extension/workspace-catalog.js";
+import { CATALOG_ACTION, CATALOG_SORT, GENERAL_SECTION, INACTIVE_SECTION, INACTIVITY_DAYS, orderedSections } from "../extension/workspace-catalog.js";
 
 const FILTERS = [
   { value: "all", label: "Todos" },
@@ -194,10 +194,9 @@ export function WorkspaceBrowser({
   const draggingEnabled = !filtering && !busy && !loading && !editingId && !workspaceDraft && !sectionEditor;
   useWorkspaceDrag(draggingEnabled, organize);
   const groups = useMemo(() => [
-    { id: GENERAL_SECTION, name: "General" },
-    ...catalog.sections,
+    ...orderedSections(catalog.sections, catalog.generalIndex),
     { id: INACTIVE_SECTION, name: "Sin actividad" },
-  ], [catalog.sections]);
+  ], [catalog.sections, catalog.generalIndex]);
   // Mantené montado el editor si otra ventana disuelve su destino. Nunca reasignes el borrador en silencio.
   const missingTarget = workspaceDraft && !groups.some((section) => section.id === workspaceDraft.sectionId)
     ? { id: workspaceDraft.sectionId, name: "Sección eliminada" } : null;
@@ -294,10 +293,10 @@ export function WorkspaceBrowser({
         onSelect: () => startSectionEdit(section),
         disabled: busy || Boolean(editingId || workspaceDraft),
       });
-      const position = catalog.sections.findIndex((item) => item.id === section.id);
+      const position = groups.findIndex((item) => item.id === section.id);
       for (const [offset, label, edge] of [[-1, "Mover sección arriba", "before"], [1, "Mover sección abajo", "after"]] as const) {
-        const neighbor = catalog.sections[position + offset];
-        if (neighbor) actions.push({
+        const neighbor = groups[position + offset];
+        if (neighbor && neighbor.id !== INACTIVE_SECTION) actions.push({
           label, disabled: busy, icon: offset < 0 ? <ArrowUp size={14} /> : <ArrowDown size={14} />,
           onSelect: () => organize({ action: CATALOG_ACTION.MOVE_SECTION, id: section.id, targetId: neighbor.id, edge }),
         });

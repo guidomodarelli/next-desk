@@ -99,7 +99,7 @@ export function DraggableSection({ id, name, enabled, custom, acceptsWorkspaces,
     }) : () => {};
     const cleanDrop = dropTargetForElements({
       element: section,
-      canDrop: ({ source }) => source.data.kind === "section" ? custom :
+      canDrop: ({ source }) => source.data.kind === "section" ? acceptsWorkspaces :
         acceptsWorkspaces && source.data.kind === "workspace" && (manual || source.data.sectionId !== id),
       getData: ({ source, input }) => source.data.kind === "section"
         ? { kind: "section", id, edge: edgeFor(section, input.clientY) }
