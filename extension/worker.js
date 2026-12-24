@@ -25,11 +25,12 @@ const EMPTY_SNAPSHOT = { tabs: [], groups: [], activeIndex: 0 };
 const closingWindows = new Set();
 const removingWorkspaces = new Set();
 let startupTimer;
+let reopenAtStartup = false;
 let queuedOperation = Promise.resolve();
 
 /** Serializes writes from panels and Chrome events across all windows. */
 function enqueue(operation) {
-  const result = queuedOperation.then(operation);
+  const result = queuedOperation.then(() => operation());
   queuedOperation = result.catch(() => {});
   return result;
 }
@@ -91,7 +92,14 @@ async function releaseWindow(windowId) {
   await chrome.storage.session.set({ [BINDINGS_KEY]: bindings });
   // Al salir de Chrome se cierran todas las ventanas. Conservá la sesión si ya no quedan ventanas normales.
   const remaining = await chrome.windows.getAll({ windowTypes: [NORMAL_WINDOW] });
-  if (remaining.some((window) => !window.incognito && !closingWindows.has(window.id))) await forgetWindow(workspaceId);
+  if (remaining.some((window) => !window.incognito && !closingWindows.has(window.id))) {
+    await forgetWindow(workspaceId);
+  } else {
+    // En sistemas donde Chrome sigue activo sin ventanas, el cierre sí fue individual.
+    setTimeout(() => track(async () => {
+      if (!Object.hasOwn(await getBindings(), workspaceId)) await forgetWindow(workspaceId);
+    }, windowId), STARTUP_GRACE_MS);
+  }
 }
 
 async function getNormalWindow(windowId, { populate = false } = {}) {
@@ -630,32 +638,49 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-/** Espera a Chrome antes de abrir en segundo plano los espacios que no restauró. */
-function scheduleStartupRecovery() {
-  clearTimeout(startupTimer);
-  startupTimer = setTimeout(() => track(async () => {
-    const previous = new Set(await previousWorkspaceIds());
-    await restoreWindowBindings({ previous });
-    if (!previous.size) return;
-    const bindings = await getBindings();
-    for (const workspace of await getWorkspaces()) {
-      if (!previous.has(workspace.id) || Object.hasOwn(bindings, workspace.id)) continue;
+/** Da prioridad a las ventanas restauradas y no abre copias ante coincidencias ambiguas. */
+async function recoverStartup(reopen) {
+  const previous = new Set(await previousWorkspaceIds());
+  if (!previous.size) return;
+  await restoreWindowBindings({ previous });
+  const bindings = await getBindings();
+  for (const workspace of await getWorkspaces()) {
+    if (!previous.has(workspace.id) || Object.hasOwn(bindings, workspace.id)) continue;
+    if (reopen) {
       try {
-        await openWorkspace(workspace, { focused: false });
+        const result = await openWorkspace(workspace, { focused: false });
+        if (result.windowId !== undefined) continue;
       } catch (error) {
         console.error("No se pudo reabrir el espacio al iniciar Chrome", { workspaceId: workspace.id, error });
       }
     }
-  }), STARTUP_GRACE_MS);
+    await forgetWindow(workspace.id);
+  }
+}
+
+/** Reinicia la espera mientras Chrome siga restaurando ventanas normales. */
+function scheduleStartupRecovery(reopen) {
+  reopenAtStartup ||= reopen;
+  clearTimeout(startupTimer);
+  startupTimer = setTimeout(() => {
+    const shouldReopen = reopenAtStartup;
+    startupTimer = undefined;
+    reopenAtStartup = false;
+    track(() => recoverStartup(shouldReopen));
+  }, STARTUP_GRACE_MS);
 }
 
 track(restoreWindowBindings);
-chrome.runtime.onStartup.addListener(scheduleStartupRecovery);
+chrome.runtime.onStartup.addListener(() => scheduleStartupRecovery(true));
+chrome.windows.onCreated.addListener((window) => {
+  if (startupTimer && window.type === NORMAL_WINDOW && !window.incognito) scheduleStartupRecovery(false);
+});
 
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   // Solo una recarga o actualización de la extensión puede reutilizar los IDs de Chrome.
   track(() => restoreWindowBindings({ reload: reason === "update" }));
-  scheduleStartupRecovery();
+  // Chrome también comunica una instalación al arrancar con --load-extension.
+  scheduleStartupRecovery(reason === "install");
   const tabContext = chrome.contextMenus.ContextType?.TAB;
   chrome.contextMenus.create({
     id: MOVE_MENU_ID,

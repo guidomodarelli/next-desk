@@ -1264,6 +1264,11 @@ test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron 
     assert.equal(context.pages().filter((page) => page.url() === url).length, 1);
     assert.equal(await panel.evaluate(async () =>
       (await chrome.tabs.query({ url: chrome.runtime.getURL("workspace-tab.html*") })).length), 3);
+    // Una coincidencia ambigua no debe convertirse en una reapertura en la sesión siguiente.
+    await context.close();
+    panel = await launch();
+    await until(async () => (await list()).filter((space) => space.open).length >= 3, "No se recuperó la segunda sesión");
+    assert.deepEqual((await list()).filter((space) => space.open).map((space) => space.name).sort(), ["Abierto", "Recuperado", "Vacío"]);
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });
