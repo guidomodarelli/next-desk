@@ -65,17 +65,18 @@ async function restoreMergedGroups(groups, { moves, duplicates, target }) {
   }
 }
 
-/** Conserva pestañas vivas. Retira el identificador al final para poder reanudar si Chrome interrumpe el traslado. */
-export async function mergeWorkspaceWindows(plan) {
-  const { source, target, moves, duplicates } = plan;
+/** Chrome elimina los grupos vacíos. Recupera solo los miembros trasladados, incluso si falla otro traslado. */
+async function transferTabs({ source, target, moves, duplicates }) {
+  const groups = await chrome.tabGroups.query({ windowId: source.windowId });
+  const completed = { target, moves: [], duplicates: [] };
   try {
-    const groups = await chrome.tabGroups.query({ windowId: source.windowId });
     for (const tab of moves) {
       const live = await chrome.tabs.get(tab.id);
       if (live.windowId !== source.windowId || (live.pendingUrl || live.url) !== (tab.pendingUrl || tab.url)) {
         throw new WorkspaceError("Cambió una pestaña durante el traslado.");
       }
       const warning = await moveLiveTab(tab, target.windowId);
+      completed.moves.push(tab);
       if (warning) throw new WorkspaceError(warning);
     }
     for (const { tab, original } of duplicates) {
@@ -86,8 +87,24 @@ export async function mergeWorkspaceWindows(plan) {
       }
       if (copy.pinned && !kept.pinned) await chrome.tabs.update(kept.id, { pinned: true });
       await chrome.tabs.remove(tab.id);
+      completed.duplicates.push({ tab, original });
     }
-    await restoreMergedGroups(groups, plan);
+  } catch (error) {
+    try {
+      await restoreMergedGroups(groups, completed);
+    } catch (groupError) {
+      throw new AggregateError([error, groupError], "Fallaron el traslado y la recuperación de grupos.");
+    }
+    throw error;
+  }
+  await restoreMergedGroups(groups, completed);
+}
+
+/** Conserva pestañas vivas. Retira el identificador al final para poder reanudar si Chrome interrumpe el traslado. */
+export async function mergeWorkspaceWindows(plan) {
+  const { source, target } = plan;
+  try {
+    await transferTabs(plan);
     const remaining = await chrome.tabs.query({ windowId: source.windowId });
     if (remaining.length !== 1 || remaining[0].id !== source.id ||
         workspaceIdFromTab(remaining[0]) !== workspaceIdFromTab(source)) {

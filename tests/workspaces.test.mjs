@@ -1170,3 +1170,40 @@ test("guarda ediciones al salir, descarta altas y permite buscar y recorrer dest
     await rm(profile, { recursive: true, force: true });
   }
 });
+
+test("una fusión interrumpida conserva el grupo de las pestañas que ya llegaron", async (testContext) => {
+  const origin = await startTestWebsite(testContext);
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium", headless: true,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    await panel.goto(new URL("panel.html", worker.url()).href);
+    const result = await panel.evaluate(async (origin) => {
+      const { planWindowMerge, mergeWorkspaceWindows } = await import("./workspace-merge.js");
+      const id = crypto.randomUUID();
+      const label = chrome.runtime.getURL("workspace-tab.html#" + id);
+      const target = await chrome.windows.create({ url: label });
+      const source = await chrome.windows.create({ url: label });
+      const first = await chrome.tabs.create({ windowId: source.id, url: origin + "/grupo", active: false });
+      const groupId = await chrome.tabs.group({ tabIds: [first.id], createProperties: { windowId: source.id } });
+      await chrome.tabGroups.update(groupId, { title: "Clientes", color: "green", collapsed: true });
+      const last = await chrome.tabs.create({ windowId: source.id, url: origin + "/inicial", active: false });
+      const plan = await planWindowMerge(id, {}, target.id);
+      await chrome.tabs.update(last.id, { url: origin + "/cambio" });
+      const message = await mergeWorkspaceWindows(plan).then(() => null, (error) => error.message);
+      const moved = await chrome.tabs.get(first.id);
+      const remaining = await chrome.tabs.get(last.id);
+      const group = moved.groupId < 0 ? null : await chrome.tabGroups.get(moved.groupId);
+      return { message, moved: moved.windowId === target.id, remaining: remaining.windowId === source.id,
+        group: group && { title: group.title, color: group.color, collapsed: group.collapsed } };
+    }, origin);
+    assert.match(result.message, /La fusión se interrumpió/);
+    assert.ok(result.moved && result.remaining);
+    assert.deepEqual(result.group, { title: "Clientes", color: "green", collapsed: true });
+  } finally {
+    await context.close();
+  }
+});
