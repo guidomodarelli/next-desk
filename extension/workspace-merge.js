@@ -36,7 +36,7 @@ export async function planWindowMerge(id, bindings, panelWindowId) {
   }
   // La confirmación cubre también navegaciones que conservan el ID de pestaña.
   const state = [kept, incoming].map((tabs) => tabs.map((tab) =>
-    [tab.windowId, tab.id, tab.pendingUrl || tab.url, tab.pinned]));
+    [tab.windowId, tab.id, tab.pendingUrl || tab.url, tab.pinned, tab.groupId]));
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(state)));
   const confirmation = {
     token: btoa(String.fromCharCode(...new Uint8Array(digest))),
@@ -45,10 +45,31 @@ export async function planWindowMerge(id, bindings, panelWindowId) {
   return { target, source, moves, duplicates, confirmation };
 }
 
+/** Conserva el grupo de destino si una página repetida ya está agrupada o fijada. */
+async function restoreMergedGroups(groups, { moves, duplicates, target }) {
+  if (!groups.length) return;
+  const live = await chrome.tabs.query({ windowId: target.windowId });
+  const available = new Set(live.filter((tab) => !tab.pinned &&
+    tab.groupId === chrome.tabGroups.TAB_GROUP_ID_NONE).map((tab) => tab.id));
+  for (const { id, title, color, collapsed } of groups) {
+    const tabIds = moves.filter((tab) => tab.groupId === id).map((tab) => tab.id);
+    if (!tabIds.every((tabId) => available.has(tabId))) {
+      throw new WorkspaceError("Cambió el destino de las pestañas agrupadas.");
+    }
+    for (const { tab, original } of duplicates) {
+      if (tab.groupId === id && available.delete(original.id)) tabIds.push(original.id);
+    }
+    if (!tabIds.length) continue;
+    const groupId = await chrome.tabs.group({ tabIds, createProperties: { windowId: target.windowId } });
+    await chrome.tabGroups.update(groupId, { title: title ?? "", color, collapsed });
+  }
+}
+
 /** Conserva pestañas vivas. Retira el identificador al final para poder reanudar si Chrome interrumpe el traslado. */
 export async function mergeWorkspaceWindows(plan) {
   const { source, target, moves, duplicates } = plan;
   try {
+    const groups = await chrome.tabGroups.query({ windowId: source.windowId });
     for (const tab of moves) {
       const live = await chrome.tabs.get(tab.id);
       if (live.windowId !== source.windowId || (live.pendingUrl || live.url) !== (tab.pendingUrl || tab.url)) {
@@ -66,6 +87,7 @@ export async function mergeWorkspaceWindows(plan) {
       if (copy.pinned && !kept.pinned) await chrome.tabs.update(kept.id, { pinned: true });
       await chrome.tabs.remove(tab.id);
     }
+    await restoreMergedGroups(groups, plan);
     const remaining = await chrome.tabs.query({ windowId: source.windowId });
     if (remaining.length !== 1 || remaining[0].id !== source.id ||
         workspaceIdFromTab(remaining[0]) !== workspaceIdFromTab(source)) {

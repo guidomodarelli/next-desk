@@ -524,6 +524,10 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
         added.push(await chrome.tabs.create({ windowId: incoming.windowId, pinned: true, active: false,
           index: added.length - 3, url: unique + "#" + suffix }));
       }
+      const grouped = await chrome.tabs.create({ windowId: incoming.windowId, url: unique + "#grupo", active: false });
+      const groupId = await chrome.tabs.group({ tabIds: [grouped.id], createProperties: { windowId: incoming.windowId } });
+      await chrome.tabGroups.update(groupId, { title: "Referencias", color: "blue", collapsed: true });
+      added.push(grouped);
       return { ids: anchors.map((tab) => tab.windowId), added };
     }, { label: anchor.url, shared, unique, liveUrl });
     for (const tab of windows.added) await waitForNavigation(panel, tab.id, tab.pendingUrl || tab.url);
@@ -558,6 +562,12 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
     assert.ok(merged.some((tab) => tab.id === windows.added[2].id));
     assert.deepEqual(merged.filter((tab) => tab.pinned).map((tab) => tab.url),
       [unique + "#primera", unique + "#segunda"]);
+    const grouped = merged.find((tab) => tab.id === windows.added.at(-1).id);
+    assert.ok(grouped.groupId >= 0);
+    const group = await panel.evaluate((id) => chrome.tabGroups.get(id), grouped.groupId);
+    assert.equal(group.title, "Referencias");
+    assert.equal(group.color, "blue");
+    assert.equal(group.collapsed, true);
   } finally {
     await context?.close();
     website.closeAllConnections();
