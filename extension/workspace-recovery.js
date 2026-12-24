@@ -29,6 +29,7 @@ export function matchingWindows(workspaces, bindings, windows, previous) {
   const saved = new Map();
   const live = new Map();
   for (const workspace of workspaces) {
+    if (!previous.has(workspace.id) || Object.hasOwn(bindings, workspace.id) || named.has(workspace.id)) continue;
     const key = fingerprint(workspace.snapshot.tabs);
     if (key) saved.set(key, saved.has(key) ? null : workspace.id);
   }
@@ -40,8 +41,8 @@ export function matchingWindows(workspaces, bindings, windows, previous) {
   const matches = {};
   for (const [key, id] of saved) {
     const windowId = live.get(key);
-    if (windowId == null || !id || !previous.has(id)) continue;
-    if (!named.has(id) && !Object.hasOwn(bindings, id)) matches[id] = windowId;
+    if (windowId == null || !id) continue;
+    matches[id] = windowId;
   }
   return matches;
 }
@@ -78,4 +79,53 @@ export async function findRestoredWindows(workspace, bindings, ignoredWindowId) 
 function fingerprint(tabs) {
   const pages = tabs.filter((tab) => tab.url !== NEW_TAB).map((tab) => [tab.url, tab.pinned]);
   return pages.length ? JSON.stringify(pages) : null;
+}
+
+// Solo se pueden retirar copias que Next Desk acaba de crear en segundo plano.
+// Perder este registro al suspender el worker conserva ambas ventanas para la fusión manual.
+const automaticWindows = new Map();
+const LATE_RESTORE_MS = 60_000;
+
+function tabLayout(tabs) {
+  return JSON.stringify(tabs.map((tab) => [tab.pendingUrl || tab.url, tab.pinned]));
+}
+
+function tabIdentity(tabs) {
+  return JSON.stringify(tabs.map((tab) => [tab.id, tab.groupId, tab.active]));
+}
+
+/** Identifica una copia automática por sus pestañas concretas, no solo por las páginas que muestra. */
+export async function markAutomaticWindow(id, windowId) {
+  const window = await chrome.windows.get(windowId, { populate: true });
+  if (window.focused) return;
+  const entry = { id, layout: tabLayout(window.tabs), identity: tabIdentity(window.tabs), deadline: Date.now() + LATE_RESTORE_MS };
+  automaticWindows.set(windowId, entry);
+  setTimeout(() => {
+    if (automaticWindows.get(windowId) === entry) keepWindow(windowId);
+  }, LATE_RESTORE_MS);
+}
+
+export function keepWindow(windowId) {
+  automaticWindows.delete(windowId);
+}
+
+/** Conserva cualquier ventana usada o modificada. Solo retira las pestañas creadas por la reapertura automática. */
+export async function preferLateWindow(id, windowId, bindings) {
+  const copyId = bindings[id];
+  const saved = automaticWindows.get(copyId);
+  if (!saved || saved.id !== id || windowId === copyId || Object.values(bindings).includes(windowId)) return false;
+  if (Date.now() > saved.deadline) {
+    keepWindow(copyId);
+    return false;
+  }
+  const windows = await chrome.windows.getAll({ populate: true, windowTypes: ["normal"] });
+  const matches = windows.filter((window) => !window.incognito && window.tabs.some((tab) => isWorkspaceTab(tab, id)));
+  const restored = matches.find((window) => window.id === windowId);
+  const copy = matches.find((window) => window.id === copyId);
+  if (matches.length !== 2 || !restored || !copy || copy.focused || automaticWindows.get(copyId) !== saved) return false;
+  if (tabLayout(restored.tabs) !== saved.layout || tabLayout(copy.tabs) !== saved.layout ||
+      tabIdentity(copy.tabs) !== saved.identity || copy.tabs.some((tab) => tab.audible)) return false;
+  keepWindow(copyId);
+  await chrome.tabs.remove(copy.tabs.map((tab) => tab.id));
+  return true;
 }

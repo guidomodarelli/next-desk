@@ -1224,7 +1224,7 @@ test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron 
   }
   try {
     let panel = await launch();
-    for (const name of ["Cerrado", "Abierto", "Vacío", "Recuperado", "Ambiguo"]) {
+    for (const name of ["Cerrado", "Abierto", "Vacío", "Recuperado", "Ambiguo", "Gemelo"]) {
       await createNamedSpace(panel, name);
       await openSavedSpace(panel, name);
       await panel.getByRole("button", { name: new RegExp("^Abrir " + name + ", Abierto") }).waitFor();
@@ -1237,6 +1237,7 @@ test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron 
       await chrome.windows.remove(byName("Cerrado"));
       await chrome.tabs.create({ windowId: byName("Ambiguo"), url: url + "?doble" });
       await chrome.tabs.create({ windowId: byName("Abierto"), url });
+      await chrome.tabs.create({ windowId: byName("Gemelo"), url: url + "?viva" });
       await chrome.tabs.create({ windowId: byName("Recuperado"), url: url + "?viva" });
     }, url);
     await panel.getByRole("button", { name: /Abrir Abierto, Abierto, 1 pestaña/ }).waitFor();
@@ -1246,6 +1247,11 @@ test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron 
     await context.close();
     panel = await launch();
     const existing = await panel.evaluate(async (url) => {
+      const { workspaces } = await chrome.storage.local.get("workspaces");
+      const twin = workspaces.find((space) => space.name === "Gemelo");
+      await chrome.windows.create({
+        url: [chrome.runtime.getURL("workspace-tab.html#" + twin.id), url + "?viva"], focused: false,
+      });
       for (let index = 0; index < 2; index++) {
         await chrome.windows.create({ url: url + "?doble", focused: false });
       }
@@ -1253,8 +1259,8 @@ test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron 
       return window.id;
     }, url);
     const list = () => panel.evaluate(async () => (await chrome.runtime.sendMessage({ type: "list" })).result);
-    await until(async () => (await list()).filter((space) => space.open).length === 3, "Faltan espacios tras el reinicio");
-    assert.deepEqual((await list()).filter((space) => space.open).map((space) => space.name).sort(), ["Abierto", "Recuperado", "Vacío"]);
+    await until(async () => (await list()).filter((space) => space.open).length === 4, "Faltan espacios tras el reinicio");
+    assert.deepEqual((await list()).filter((space) => space.open).map((space) => space.name).sort(), ["Abierto", "Gemelo", "Recuperado", "Vacío"]);
     const recovered = (await list()).find((space) => space.name === "Recuperado");
     const linkedId = await panel.evaluate(async (id) =>
       (await chrome.storage.session.get("workspaceWindows")).workspaceWindows[id], recovered.id);
@@ -1263,12 +1269,41 @@ test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron 
     await until(() => context.pages().some((page) => page.url() === url), "No volvió la página de trabajo");
     assert.equal(context.pages().filter((page) => page.url() === url).length, 1);
     assert.equal(await panel.evaluate(async () =>
-      (await chrome.tabs.query({ url: chrome.runtime.getURL("workspace-tab.html*") })).length), 3);
+      (await chrome.tabs.query({ url: chrome.runtime.getURL("workspace-tab.html*") })).length), 4);
+    const late = await panel.evaluate(async (url) => {
+      const { workspaces } = await chrome.storage.local.get("workspaces");
+      const space = workspaces.find((entry) => entry.name === "Abierto");
+      const label = chrome.runtime.getURL("workspace-tab.html#" + space.id);
+      const window = await chrome.windows.create({ url: [label, url], focused: false });
+      return { id: space.id, windowId: window.id };
+    }, url);
+    await until(() => panel.evaluate(async ({ id, windowId }) => {
+      const { workspaceWindows } = await chrome.storage.session.get("workspaceWindows");
+      return workspaceWindows[id] === windowId;
+    }, late), "La ventana restaurada tarde no recuperó el vínculo");
+    await until(() => context.pages().filter((page) => page.url() === url).length === 1,
+      "La copia automática permaneció abierta");
+    // Una copia automática que ya se modificó necesita confirmación, aunque llegue una ventana idéntica.
+    const modified = await panel.evaluate(async (url) => {
+      const { workspaces } = await chrome.storage.local.get("workspaces");
+      const { workspaceWindows } = await chrome.storage.session.get("workspaceWindows");
+      const { id } = workspaces.find((space) => space.name === "Vacío");
+      const tab = await chrome.tabs.create({ windowId: workspaceWindows[id], url, active: false });
+      const label = chrome.runtime.getURL("workspace-tab.html#" + id);
+      const other = await chrome.windows.create({ url: [label, url], focused: false });
+      return { id, windowId: tab.windowId, tabId: tab.id, otherId: other.id };
+    }, url + "?edicion");
+    await waitForNavigation(panel, modified.tabId, url + "?edicion");
+    await until(() => panel.evaluate(async ({ id }) =>
+      (await chrome.runtime.sendMessage({ type: "open", id })).result.recovery?.merge, modified),
+    "La copia modificada debe ofrecer fusión manual");
+    assert.equal(await panel.evaluate(async (id) => (await chrome.tabs.get(id)).windowId, modified.tabId), modified.windowId);
+    await panel.evaluate((id) => chrome.windows.remove(id), modified.otherId);
     // Una coincidencia ambigua no debe convertirse en una reapertura en la sesión siguiente.
     await context.close();
     panel = await launch();
-    await until(async () => (await list()).filter((space) => space.open).length >= 3, "No se recuperó la segunda sesión");
-    assert.deepEqual((await list()).filter((space) => space.open).map((space) => space.name).sort(), ["Abierto", "Recuperado", "Vacío"]);
+    await until(async () => (await list()).filter((space) => space.open).length >= 4, "No se recuperó la segunda sesión");
+    assert.deepEqual((await list()).filter((space) => space.open).map((space) => space.name).sort(), ["Abierto", "Gemelo", "Recuperado", "Vacío"]);
   } finally {
     await context?.close();
     await rm(profile, { recursive: true, force: true });

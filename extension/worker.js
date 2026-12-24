@@ -7,7 +7,7 @@ import {
   WorkspaceError, captureSnapshot, readBackup, restorableUrl, workspaceName,
 } from "./workspace-model.js";
 import { installDriveSync } from "./drive-sync/controller.js";
-import { findRestoredWindows, matchingWindows, restoredBindings } from "./workspace-recovery.js";
+import { findRestoredWindows, keepWindow, markAutomaticWindow, matchingWindows, preferLateWindow, restoredBindings } from "./workspace-recovery.js";
 import { forgetWindow, previousWorkspaceIds, recoverReloadedWindows, rememberWindow, restoreEmptyLabel } from "./workspace-reload.js";
 import { mergeWorkspaceWindows, planWindowMerge } from "./workspace-merge.js";
 import { authorizesRemoval, closeWorkspaceWindow, removalConfirmation } from "./workspace-removal.js";
@@ -649,9 +649,13 @@ async function recoverStartup(reopen) {
     if (reopen) {
       try {
         const result = await openWorkspace(workspace, { focused: false });
-        if (result.windowId !== undefined) continue;
+        if (result.windowId !== undefined) {
+          if (!result.warning) await markAutomaticWindow(workspace.id, result.windowId);
+          continue;
+        }
       } catch (error) {
         console.error("No se pudo reabrir el espacio al iniciar Chrome", { workspaceId: workspace.id, error });
+        continue;
       }
     }
     await forgetWindow(workspace.id);
@@ -700,6 +704,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  keepWindow(windowId);
   track(async () => {
     // Read the current focus after prior operations, so a delayed event cannot
     // overwrite a more recent switch that the worker already completed.
@@ -722,13 +727,26 @@ chrome.storage.onChanged.addListener((changes, area) => {
   });
 });
 
+function trackLabel(tab) {
+  const id = workspaceIdFromTab(tab);
+  if (!id) return;
+  track(async () => {
+    const bindings = await getBindings();
+    if (await preferLateWindow(id, tab.windowId, bindings)) {
+      await bindWindow(id, tab.windowId);
+      await persistWindow(tab.windowId);
+    } else if (!Object.hasOwn(bindings, id)) {
+      await restoreWindowBindings();
+    }
+  }, tab.windowId);
+}
+
 chrome.tabs.onCreated.addListener((tab) => {
-  if (workspaceIdFromTab(tab)) track(restoreWindowBindings);
+  trackLabel(tab);
   trackWindow(tab.windowId);
 });
 chrome.tabs.onUpdated.addListener((tabId, changes, tab) => {
-  // Chrome puede terminar de restaurar pestañas después de onStartup.
-  if ((changes.url || changes.status === "complete") && workspaceIdFromTab(tab)) track(restoreWindowBindings);
+  if (changes.url || changes.status === "complete") trackLabel(tab);
   trackWindow(tab.windowId);
 });
 chrome.tabs.onActivated.addListener(({ windowId }) => trackWindow(windowId));
@@ -767,6 +785,7 @@ chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) => {
   else trackWindow(windowId);
 });
 chrome.windows.onRemoved.addListener((windowId) => {
+  keepWindow(windowId);
   closingWindows.add(windowId);
   track(async () => {
     try {
@@ -778,5 +797,8 @@ chrome.windows.onRemoved.addListener((windowId) => {
   }, windowId);
 });
 chrome.tabGroups.onCreated.addListener((group) => trackWindow(group.windowId));
-chrome.tabGroups.onUpdated.addListener((group) => trackWindow(group.windowId));
+chrome.tabGroups.onUpdated.addListener((group) => {
+  keepWindow(group.windowId);
+  trackWindow(group.windowId);
+});
 chrome.tabGroups.onRemoved.addListener((group) => trackWindow(group.windowId));
