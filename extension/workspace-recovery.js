@@ -22,6 +22,30 @@ export function restoredBindings(workspaces, bindings, windows) {
   return Object.fromEntries([...candidates].filter(([, windowId]) => windowId !== null));
 }
 
+/** Solo acepta una correspondencia uno a uno con páginas web, en el mismo orden y con el mismo fijado. */
+export function matchingWindows(workspaces, bindings, windows, previous) {
+  const assigned = new Set(Object.values(bindings));
+  const named = new Set(windows.flatMap((window) => window.tabs.map(workspaceIdFromTab)));
+  const saved = new Map();
+  const live = new Map();
+  for (const workspace of workspaces) {
+    const key = fingerprint(workspace.snapshot.tabs);
+    if (key) saved.set(key, saved.has(key) ? null : workspace.id);
+  }
+  for (const window of windows) {
+    if (assigned.has(window.id) || window.tabs.some(workspaceIdFromTab)) continue;
+    const key = fingerprint(captureSnapshot(window.tabs, []).tabs);
+    if (key) live.set(key, live.has(key) ? null : window.id);
+  }
+  const matches = {};
+  for (const [key, id] of saved) {
+    const windowId = live.get(key);
+    if (windowId == null || !id || !previous.has(id)) continue;
+    if (!named.has(id) && !Object.hasOwn(bindings, id)) matches[id] = windowId;
+  }
+  return matches;
+}
+
 /**
  * Prefers the workspace's own tab when Chrome restored it, including empty
  * spaces. Older windows can still be matched by their URLs and pinned tabs.
@@ -41,17 +65,17 @@ export async function findRestoredWindows(workspace, bindings, ignoredWindowId) 
   if (named.length) return named;
 
   const expected = fingerprint(workspace.snapshot.tabs);
-  if (expected.length === 0) return [];
+  if (!expected) return [];
 
   return candidates.filter((window) => {
     const tabs = window.tabs ?? [];
     if (tabs.some(workspaceIdFromTab)) return false;
     const live = fingerprint(captureSnapshot(tabs, []).tabs);
-    return live.length === expected.length &&
-      live.every((tab, index) => tab.url === expected[index].url && tab.pinned === expected[index].pinned);
+    return live === expected;
   });
 }
 
 function fingerprint(tabs) {
-  return tabs.filter((tab) => tab.url !== NEW_TAB);
+  const pages = tabs.filter((tab) => tab.url !== NEW_TAB).map((tab) => [tab.url, tab.pinned]);
+  return pages.length ? JSON.stringify(pages) : null;
 }

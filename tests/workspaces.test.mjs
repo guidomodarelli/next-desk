@@ -1207,3 +1207,65 @@ test("una fusión interrumpida conserva el grupo de las pestañas que ya llegaro
     await context.close();
   }
 });
+
+test("al iniciar Chrome sin restauración reabre solo los espacios que quedaron abiertos", { timeout: 35000 }, async (testContext) => {
+  const origin = await startTestWebsite(testContext);
+  const profile = await mkdtemp(resolve(tmpdir(), "next-desk-startup-"));
+  let context;
+  async function launch() {
+    context = await chromium.launchPersistentContext(profile, {
+      channel: "chromium", headless: true,
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    });
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const panel = await context.newPage();
+    await panel.goto(new URL("panel.html", worker.url()).href);
+    return panel;
+  }
+  try {
+    let panel = await launch();
+    for (const name of ["Cerrado", "Abierto", "Vacío", "Recuperado", "Ambiguo"]) {
+      await createNamedSpace(panel, name);
+      await openSavedSpace(panel, name);
+      await panel.getByRole("button", { name: new RegExp("^Abrir " + name + ", Abierto") }).waitFor();
+    }
+    const url = origin + "/pendiente";
+    await panel.evaluate(async (url) => {
+      const { workspaces } = await chrome.storage.local.get("workspaces");
+      const { workspaceWindows } = await chrome.storage.session.get("workspaceWindows");
+      const byName = (name) => workspaceWindows[workspaces.find((space) => space.name === name).id];
+      await chrome.windows.remove(byName("Cerrado"));
+      await chrome.tabs.create({ windowId: byName("Ambiguo"), url: url + "?doble" });
+      await chrome.tabs.create({ windowId: byName("Abierto"), url });
+      await chrome.tabs.create({ windowId: byName("Recuperado"), url: url + "?viva" });
+    }, url);
+    await panel.getByRole("button", { name: /Abrir Abierto, Abierto, 1 pestaña/ }).waitFor();
+    await panel.getByRole("button", { name: /Abrir Cerrado, Guardado/ }).waitFor();
+    await panel.getByRole("button", { name: /Abrir Recuperado, Abierto, 1 pestaña/ }).waitFor();
+    await panel.getByRole("button", { name: /Abrir Ambiguo, Abierto, 1 pestaña/ }).waitFor();
+    await context.close();
+    panel = await launch();
+    const existing = await panel.evaluate(async (url) => {
+      for (let index = 0; index < 2; index++) {
+        await chrome.windows.create({ url: url + "?doble", focused: false });
+      }
+      const window = await chrome.windows.create({ url: url + "?viva", focused: false });
+      return window.id;
+    }, url);
+    const list = () => panel.evaluate(async () => (await chrome.runtime.sendMessage({ type: "list" })).result);
+    await until(async () => (await list()).filter((space) => space.open).length === 3, "Faltan espacios tras el reinicio");
+    assert.deepEqual((await list()).filter((space) => space.open).map((space) => space.name).sort(), ["Abierto", "Recuperado", "Vacío"]);
+    const recovered = (await list()).find((space) => space.name === "Recuperado");
+    const linkedId = await panel.evaluate(async (id) =>
+      (await chrome.storage.session.get("workspaceWindows")).workspaceWindows[id], recovered.id);
+    assert.equal(linkedId, existing);
+    assert.equal(context.pages().filter((page) => page.url() === url + "?doble").length, 2);
+    await until(() => context.pages().some((page) => page.url() === url), "No volvió la página de trabajo");
+    assert.equal(context.pages().filter((page) => page.url() === url).length, 1);
+    assert.equal(await panel.evaluate(async () =>
+      (await chrome.tabs.query({ url: chrome.runtime.getURL("workspace-tab.html*") })).length), 3);
+  } finally {
+    await context?.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
