@@ -1,8 +1,9 @@
+import { accessToken } from "./authorization.js";
 import { STORAGE_KEY, WorkspaceError } from "../workspace-model.js";
 import { DriveRequestError, isExpiredToken, openGoogleDrive } from "./client.js";
 import { createLocalChangeSchedule } from "./local-changes.js";
 import {
-  DRIVE_SYNC_SCOPE, DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState, reconcileWorkspaces,
+  DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState, reconcileWorkspaces,
 } from "./model.js";
 
 const SYNC_ALARM = "sync-google-drive";
@@ -11,7 +12,6 @@ const RUNNING_STATUS = { busy: true, message: "" };
 const INITIAL_STATUS = { busy: false, message: "" };
 const DRIVE_NOT_FOUND = 404;
 const SYNC_IN_PROGRESS = "Esperá a que termine la sincronización.";
-const AUTH_NEEDED = "Volvé a conectar tu cuenta de Google para sincronizar.";
 
 function isConfigured() {
   return Boolean(chrome.runtime.getManifest().oauth2?.client_id);
@@ -19,18 +19,6 @@ function isConfigured() {
 
 async function getState() {
   return (await chrome.storage.local.get(DRIVE_SYNC_STATE))[DRIVE_SYNC_STATE] ?? newSyncState();
-}
-
-async function accessToken(interactive) {
-  try {
-    const result = await chrome.identity.getAuthToken({ interactive, scopes: [DRIVE_SYNC_SCOPE], enableGranularPermissions: true });
-    if (result?.token && (!result.grantedScopes || result.grantedScopes.includes(DRIVE_SYNC_SCOPE))) return result.token;
-  } catch {
-    // Chrome can include provider details in error messages. Keep them out of logs and UI.
-  }
-  throw new WorkspaceError(interactive
-    ? "No se pudo conectar Google Drive. Confirmá el acceso con la cuenta del perfil de Chrome."
-    : AUTH_NEEDED);
 }
 
 function syncErrorMessage(error) {

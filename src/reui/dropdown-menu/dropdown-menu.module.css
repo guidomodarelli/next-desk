@@ -34,3 +34,9 @@ button.iconTrigger[data-slot="button"]:is(:hover, :active, [aria-expanded="true"
 @media (pointer: coarse) { .item { min-block-size: 2.75rem; } }
 
 .checkedIcon { display: flex; inline-size: .875rem; }
+
+.branch { margin-inline-start: auto; }
+.cascader { inline-size: min(14rem, calc(var(--radix-dropdown-menu-content-available-width) - .5rem)); }
+.cascader [data-slot="field"] { padding: .25rem; }
+.cascader .item { overflow-wrap: anywhere; }
+.cascader p { margin: .5rem; color: var(--text-secondary); }

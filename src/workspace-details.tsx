@@ -10,7 +10,7 @@ import { Tooltip } from "./reui/tooltip/tooltip";
 import { navigateResults } from "./result-navigation";
 import type { Workspace, WorkspaceActivity, useWorkspaces } from "./use-workspaces";
 import { ActivityDate } from "./workspace-browser";
-import { fold } from "./workspace-search";
+import { fold } from "./fold";
 
 interface WorkspaceTab {
   id?: number;

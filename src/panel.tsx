@@ -9,6 +9,7 @@ import { Alert } from "./reui/alert/alert";
 import { Badge } from "./reui/badge/badge";
 import { Button } from "./reui/button/button";
 import { Dialog, DialogClose, DialogContent } from "./reui/dialog/dialog";
+import type { DropdownItem } from "./reui/dropdown-menu/dropdown-menu";
 import { DropdownMenu } from "./reui/dropdown-menu/dropdown-menu";
 import { EmptyState } from "./reui/empty-state/empty-state";
 import { FileDropzone } from "./reui/file-dropzone/file-dropzone";
@@ -90,7 +91,7 @@ function saveBackup(backup: unknown) {
 
 function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit, onTabs }: {
   match: WorkspaceMatch;
-  organization: { label: string; onSelect: () => void; disabled?: boolean; icon?: React.ReactNode }[];
+  organization: DropdownItem[];
   editing: boolean;
   canRename: boolean;
   hasCurrent: boolean;
