@@ -7,11 +7,13 @@ import {
   WorkspaceError, captureSnapshot, readBackup, restorableUrl, workspaceName,
 } from "./workspace-model.js";
 import { installDriveSync } from "./drive-sync/controller.js";
-import { findRestoredWindows, restoredBindings } from "./workspace-recovery.js";
+import { findRestoredWindows, keepWindow, markAutomaticWindow, matchingWindows, preferLateWindow, restoredBindings } from "./workspace-recovery.js";
+import { forgetWindow, previousWorkspaceIds, recoverReloadedWindows, rememberWindow, restoreEmptyLabel } from "./workspace-reload.js";
 import { mergeWorkspaceWindows, planWindowMerge } from "./workspace-merge.js";
 import { authorizesRemoval, closeWorkspaceWindow, removalConfirmation } from "./workspace-removal.js";
 import { moveLiveTab, discardWorkspaceTab, ensureWorkspaceTab, workspaceIdFromTab, workspaceTabUrl } from "./workspace-tab.js";
 
+const STARTUP_GRACE_MS = 1500;
 const NORMAL_WINDOW = "normal";
 const DRAG_RETRY_DELAYS = [100, 300, 600, 1000, 2000, 4000];
 const RECENT_LIMIT = 2;
@@ -22,11 +24,13 @@ const PAGE_MENU_CONTEXT = "page";
 const EMPTY_SNAPSHOT = { tabs: [], groups: [], activeIndex: 0 };
 const closingWindows = new Set();
 const removingWorkspaces = new Set();
+let startupTimer;
+let reopenAtStartup = false;
 let queuedOperation = Promise.resolve();
 
 /** Serializes writes from panels and Chrome events across all windows. */
 function enqueue(operation) {
-  const result = queuedOperation.then(operation);
+  const result = queuedOperation.then(() => operation());
   queuedOperation = result.catch(() => {});
   return result;
 }
@@ -50,13 +54,27 @@ async function getBindings() {
 }
 
 /** Restablece la sesión sin guardar una captura parcial durante el arranque de Chrome. */
-async function restoreWindowBindings() {
+async function restoreWindowBindings({ reload = false, previous } = {}) {
   const [workspaces, bindings] = await Promise.all([getWorkspaces(), getBindings()]);
   if (workspaces.every(({ id }) => Object.hasOwn(bindings, id))) return;
   const windows = await chrome.windows.getAll({ populate: true, windowTypes: [NORMAL_WINDOW] });
-  const restored = restoredBindings(workspaces, bindings, windows.filter(({ id }) => !closingWindows.has(id)));
-  if (Object.keys(restored).length) {
-    await chrome.storage.session.set({ [BINDINGS_KEY]: { ...bindings, ...restored } });
+  const live = windows.filter((window) => !window.incognito && !closingWindows.has(window.id));
+  const restored = restoredBindings(workspaces, bindings, live);
+  const reloaded = reload ? await recoverReloadedWindows(workspaces, { ...bindings, ...restored }, live) : {};
+  const byPage = previous ? matchingWindows(workspaces, { ...bindings, ...restored, ...reloaded }, live, previous) : {};
+  const recovered = { ...restored, ...reloaded, ...byPage };
+  if (Object.keys(recovered).length) {
+    await chrome.storage.session.set({ [BINDINGS_KEY]: { ...bindings, ...recovered } });
+  }
+  for (const [id, windowId] of Object.entries(recovered)) {
+    if (Object.hasOwn(reloaded, id)) {
+      try {
+        await restoreEmptyLabel(id, windowId);
+      } catch (error) {
+        console.warn("No se pudo reutilizar la pestaña nueva. Se comprobará el identificador.", { windowId, error });
+      }
+    }
+    await maintainWorkspaceTab(windowId, id);
   }
 }
 
@@ -72,6 +90,16 @@ async function releaseWindow(windowId) {
   if (!workspaceId) return;
   delete bindings[workspaceId];
   await chrome.storage.session.set({ [BINDINGS_KEY]: bindings });
+  // Al salir de Chrome se cierran todas las ventanas. Conservá la sesión si ya no quedan ventanas normales.
+  const remaining = await chrome.windows.getAll({ windowTypes: [NORMAL_WINDOW] });
+  if (remaining.some((window) => !window.incognito && !closingWindows.has(window.id))) {
+    await forgetWindow(workspaceId);
+  } else {
+    // En sistemas donde Chrome sigue activo sin ventanas, el cierre sí fue individual.
+    setTimeout(() => track(async () => {
+      if (!Object.hasOwn(await getBindings(), workspaceId)) await forgetWindow(workspaceId);
+    }, windowId), STARTUP_GRACE_MS);
+  }
 }
 
 async function getNormalWindow(windowId, { populate = false } = {}) {
@@ -83,7 +111,10 @@ async function getNormalWindow(windowId, { populate = false } = {}) {
 async function maintainWorkspaceTab(windowId, workspaceId, tabs, attempt = 0) {
   if (closingWindows.has(windowId)) return;
   try {
-    await ensureWorkspaceTab(windowId, workspaceId, tabs ?? await chrome.tabs.query({ windowId }));
+    const current = tabs ?? await chrome.tabs.query({ windowId });
+    await ensureWorkspaceTab(windowId, workspaceId, current);
+    await rememberWindow(workspaceId, windowId, current).catch((error) =>
+      console.error("No se pudo guardar la referencia para la próxima recarga", { windowId, error }));
   } catch (error) {
     // Chrome puede impedir cambios mientras el usuario sostiene la pestaña.
     // Esperar fuera de la cola permite procesar el cierre o un cambio de vínculo.
@@ -379,6 +410,7 @@ async function forgetWorkspace(id) {
   await saveLocalWorkspaces(workspaces.filter((item) => item.id !== id), {
     [RECENT_WORKSPACES_KEY]: recent.filter((workspaceId) => workspaceId !== id),
   });
+  await forgetWindow(id);
   return {};
 }
 
@@ -606,11 +638,53 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-// Al recargar la extensión también se pierde storage.session, sin un nuevo inicio de Chrome.
-track(restoreWindowBindings);
-chrome.runtime.onStartup.addListener(() => track(restoreWindowBindings));
+/** Da prioridad a las ventanas restauradas y no abre copias ante coincidencias ambiguas. */
+async function recoverStartup(reopen) {
+  const previous = new Set(await previousWorkspaceIds());
+  if (!previous.size) return;
+  await restoreWindowBindings({ previous });
+  const bindings = await getBindings();
+  for (const workspace of await getWorkspaces()) {
+    if (!previous.has(workspace.id) || Object.hasOwn(bindings, workspace.id)) continue;
+    if (reopen) {
+      try {
+        const result = await openWorkspace(workspace, { focused: false });
+        if (result.windowId !== undefined) {
+          if (!result.warning) await markAutomaticWindow(workspace.id, result.windowId);
+          continue;
+        }
+      } catch (error) {
+        console.error("No se pudo reabrir el espacio al iniciar Chrome", { workspaceId: workspace.id, error });
+        continue;
+      }
+    }
+    await forgetWindow(workspace.id);
+  }
+}
 
-chrome.runtime.onInstalled.addListener(() => {
+/** Reinicia la espera mientras Chrome siga restaurando ventanas normales. */
+function scheduleStartupRecovery(reopen) {
+  reopenAtStartup ||= reopen;
+  clearTimeout(startupTimer);
+  startupTimer = setTimeout(() => {
+    const shouldReopen = reopenAtStartup;
+    startupTimer = undefined;
+    reopenAtStartup = false;
+    track(() => recoverStartup(shouldReopen));
+  }, STARTUP_GRACE_MS);
+}
+
+track(restoreWindowBindings);
+chrome.runtime.onStartup.addListener(() => scheduleStartupRecovery(true));
+chrome.windows.onCreated.addListener((window) => {
+  if (startupTimer && window.type === NORMAL_WINDOW && !window.incognito) scheduleStartupRecovery(false);
+});
+
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  // Solo una recarga o actualización de la extensión puede reutilizar los IDs de Chrome.
+  track(() => restoreWindowBindings({ reload: reason === "update" }));
+  // Chrome también comunica una instalación al arrancar con --load-extension.
+  scheduleStartupRecovery(reason === "install");
   const tabContext = chrome.contextMenus.ContextType?.TAB;
   chrome.contextMenus.create({
     id: MOVE_MENU_ID,
@@ -630,6 +704,7 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+  keepWindow(windowId);
   track(async () => {
     // Read the current focus after prior operations, so a delayed event cannot
     // overwrite a more recent switch that the worker already completed.
@@ -652,10 +727,26 @@ chrome.storage.onChanged.addListener((changes, area) => {
   });
 });
 
-chrome.tabs.onCreated.addListener((tab) => trackWindow(tab.windowId));
+function trackLabel(tab) {
+  const id = workspaceIdFromTab(tab);
+  if (!id) return;
+  track(async () => {
+    const bindings = await getBindings();
+    if (await preferLateWindow(id, tab.windowId, bindings)) {
+      await bindWindow(id, tab.windowId);
+      await persistWindow(tab.windowId);
+    } else if (!Object.hasOwn(bindings, id)) {
+      await restoreWindowBindings();
+    }
+  }, tab.windowId);
+}
+
+chrome.tabs.onCreated.addListener((tab) => {
+  trackLabel(tab);
+  trackWindow(tab.windowId);
+});
 chrome.tabs.onUpdated.addListener((tabId, changes, tab) => {
-  // Chrome puede terminar de restaurar pestañas después de onStartup.
-  if (changes.status === "complete" && workspaceIdFromTab(tab)) track(restoreWindowBindings);
+  if (changes.url || changes.status === "complete") trackLabel(tab);
   trackWindow(tab.windowId);
 });
 chrome.tabs.onActivated.addListener(({ windowId }) => trackWindow(windowId));
@@ -694,6 +785,7 @@ chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) => {
   else trackWindow(windowId);
 });
 chrome.windows.onRemoved.addListener((windowId) => {
+  keepWindow(windowId);
   closingWindows.add(windowId);
   track(async () => {
     try {
@@ -705,5 +797,8 @@ chrome.windows.onRemoved.addListener((windowId) => {
   }, windowId);
 });
 chrome.tabGroups.onCreated.addListener((group) => trackWindow(group.windowId));
-chrome.tabGroups.onUpdated.addListener((group) => trackWindow(group.windowId));
+chrome.tabGroups.onUpdated.addListener((group) => {
+  keepWindow(group.windowId);
+  trackWindow(group.windowId);
+});
 chrome.tabGroups.onRemoved.addListener((group) => trackWindow(group.windowId));

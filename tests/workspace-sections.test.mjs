@@ -480,3 +480,51 @@ test("un fallo de escritura revierte el plegado y permite reintentar el alta sin
   assert.deepEqual(workspaces.map(({ name }) => name), ["Marea"]);
   assert.equal(workspaceCatalog.placements[workspaces[0].id], workspaceCatalog.sections[0].id);
 });
+
+test("recargar Next Desk conserva ventanas con páginas idénticas y repone sus identificadores", async (testContext) => {
+  const { context, page, button, confirmName } = await openPanel(testContext);
+  const panelUrl = page.url();
+  const manager = await context.newPage();
+  await manager.goto("chrome://extensions");
+  const developerMode = manager.locator("#devMode");
+  if (!await developerMode.evaluate((toggle) => toggle.checked)) await developerMode.click();
+  const reload = manager.locator("extensions-item").filter({ hasText: "Next Desk" }).locator("#dev-reload-button");
+  await reload.waitFor();
+  for (const name of ["Estudio", "Taller", "Vacío"]) {
+    await button("Nuevo espacio").click();
+    await confirmName(name);
+    await button(new RegExp("^Abrir " + name + ", Guardado")).click();
+    await button(new RegExp("^Abrir " + name + ", Abierto")).waitFor();
+  }
+  const before = await page.evaluate(async () => {
+    const { workspaceWindows } = await chrome.storage.session.get("workspaceWindows");
+    const tabs = [];
+    const { workspaces } = await chrome.storage.local.get("workspaces");
+    for (const { id } of workspaces.filter((space) => space.name !== "Vacío")) {
+      const windowId = workspaceWindows[id];
+      const tab = await chrome.tabs.create({ windowId, url: "about:blank", active: true });
+      tabs.push({ windowId, id: tab.id });
+    }
+    return { workspaceWindows, tabs };
+  });
+  await page.evaluate(() => chrome.runtime.sendMessage({ type: "list" }));
+  let panel = page;
+  for (let reloadIndex = 0; reloadIndex < 2; reloadIndex++) {
+    await Promise.all([panel.waitForEvent("close"), context.waitForEvent("serviceworker"), reload.click()]);
+    panel = await context.newPage();
+    await panel.goto(panelUrl);
+    const after = await panel.evaluate(async () => {
+      await chrome.runtime.sendMessage({ type: "list" });
+      const { workspaceWindows } = await chrome.storage.session.get("workspaceWindows");
+      const tabs = await chrome.tabs.query({});
+      return { workspaceWindows, tabs: tabs.map(({ id, windowId, url, pendingUrl }) => ({ id, windowId, url: pendingUrl || url })) };
+    });
+    assert.deepEqual(after.workspaceWindows, before.workspaceWindows);
+    for (const { id, windowId } of before.tabs) {
+      assert.ok(after.tabs.some((tab) => tab.id === id && tab.windowId === windowId));
+    }
+    for (const [space, windowId] of Object.entries(before.workspaceWindows)) {
+      assert.equal(after.tabs.filter((tab) => tab.windowId === windowId && tab.url.endsWith("#" + space)).length, 1);
+    }
+  }
+});
