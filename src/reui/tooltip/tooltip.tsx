@@ -14,23 +14,24 @@ interface TooltipProps {
   children: ReactElement;
   side?: "top" | "bottom" | "left" | "right";
   disabled?: boolean;
+  passThrough?: boolean;
 }
 
 const HOVER_DELAY_MS = 250;
 
 /** Hides the hint while the same trigger's menu is open so Escape reaches that menu. */
-export function Tooltip({ content, children, side = "top", disabled = false }: TooltipProps) {
+export function Tooltip({ content, children, side = "top", disabled = false, passThrough = false }: TooltipProps) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
 
   return <TooltipPrimitive.Provider delayDuration={HOVER_DELAY_MS}>
-    <TooltipPrimitive.Root open={open && !disabled}
+    <TooltipPrimitive.Root disableHoverableContent={passThrough} open={open && !disabled}
       onOpenChange={(next) => { if (!disabled) setOpen(next); }}>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       {!disabled && <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content className={styles.tooltip} side={side} sideOffset={6} collisionPadding={8}>
+        <TooltipPrimitive.Content className={styles.tooltip} data-pass-through={passThrough || undefined} side={side} sideOffset={6} collisionPadding={8}>
           {content}
           <TooltipPrimitive.Arrow className={styles.arrow} data-slot="tooltip-arrow" width={9} height={5} />
         </TooltipPrimitive.Content>

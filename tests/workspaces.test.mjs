@@ -20,6 +20,7 @@ async function until(check, reason) {
 }
 
 async function openSettings(panel) {
+  await panel.getByRole("button", { name: "Menú de usuario" }).click();
   await panel.getByRole("button", { name: "Ajustes" }).click();
   await panel.getByRole("heading", { name: "Ajustes" }).waitFor();
 }
@@ -131,7 +132,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
       });
     }
     assert.equal(await panel.getByRole("button", { name: "Copia de seguridad" }).count(), 0);
-    const synchronization = panel.getByRole("button", { name: "Sincronización con Google Drive" });
+    const synchronization = panel.getByRole("button", { name: "Menú de usuario" });
     const status = panel.getByText(/cargá una versión de Next Desk con un cliente OAuth configurado/);
     const loadingDrive = panel.getByRole("status", { name: "Consultando Google Drive" });
     await synchronization.click();
@@ -788,26 +789,29 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     for (const width of [280, 320, 380, 768]) {
       await panel.setViewportSize({ width, height: 800 });
       const create = await panel.getByRole("button", { name: "Nuevo espacio", exact: true }).boundingBox();
-      const settings = await panel.getByRole("button", { name: "Ajustes" }).boundingBox();
+      const account = await panel.getByRole("button", { name: "Menú de usuario" }).boundingBox();
       const options = await panel.getByRole("button", { name: "Opciones de Nuevo espacio" }).boundingBox();
-      assert.ok(Math.abs(create.y - settings.y) <= 1);
-      for (const name of ["Sincronización con Google Drive", "Atajos de teclado"]) {
-        const tool = await panel.getByRole("button", { name }).boundingBox();
-        assert.equal(tool.y, settings.y);
-        assert.equal(tool.width, 32);
-      }
+      assert.ok(Math.abs(create.y - account.y) <= 1);
+      const help = await panel.getByRole("button", { name: "Atajos de teclado" }).boundingBox();
+      assert.equal(help.y, account.y);
+      assert.equal(help.width, 32);
+      assert.equal(account.width, 32);
+      assert.ok(help.x + help.width <= account.x);
+      assert.equal(await panel.getByRole("button", { name: "Ajustes" }).count(), 0);
       assert.equal(create.y, options.y);
       assert.ok(Math.abs(create.x + create.width - options.x) <= 1);
-      assert.ok(create.width < width / 2);
+      assert.ok(options.x + options.width <= help.x);
+      if (width >= 320) assert.ok(create.width < width / 2);
       assert.equal(create.height, 32);
       assert.equal(options.width, 32);
-      assert.equal(settings.height, 32);
+      assert.equal(account.height, 32);
       assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth), width);
     }
     await panel.setViewportSize({ width: 320, height: 800 });
-    const settingsIcon = panel.getByRole("button", { name: "Ajustes", exact: true });
+    const accountIcon = panel.getByRole("button", { name: "Menú de usuario", exact: true });
+    const helpIcon = panel.getByRole("button", { name: "Atajos de teclado", exact: true });
     const sectionIcon = panel.getByRole("button", { name: "Nueva sección", exact: true });
-    for (const [button, label] of [[settingsIcon, "Ajustes"], [sectionIcon, "Nueva sección"]]) {
+    for (const [button, label] of [[accountIcon, "Menú de usuario"], [helpIcon, "Atajos de teclado"], [sectionIcon, "Nueva sección"]]) {
       assert.equal((await button.innerText()).trim(), "");
       assert.equal((await button.boundingBox()).width, 32);
       await button.hover();
@@ -864,6 +868,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     assert.equal((await exportBackup.locator("svg").boundingBox()).width, 14);
     assert.equal(await search.isVisible(), false);
     await closeSettings(panel);
+    await until(() => accountIcon.evaluate((button) => document.activeElement === button), "Faltó devolver el foco al avatar");
     assert.equal(await search.inputValue(), "planificacion");
     assert.equal(await panel.getByRole("button", { name: /Abrir Ingeniería/ }).count(), 0);
     await search.fill("ingenieria git.example");
@@ -1146,6 +1151,12 @@ test("guarda ediciones al salir, descarta altas y permite buscar y recorrer dest
     const shortcuts = panel.getByRole("button", { name: "Atajos de teclado" });
     await shortcuts.click();
     await panel.getByText("F2", { exact: true }).waitFor();
+    const keys = panel.getByRole("dialog").locator("kbd");
+    assert.deepEqual(await keys.allTextContents(), ["/", "↑", "↓", "Espacio", "Enter", "F2", "Esc"]);
+    assert.ok(await keys.evaluateAll((keys) => keys.every((key) => {
+      const style = getComputedStyle(key);
+      return parseFloat(style.borderBottomWidth) > 0 && parseFloat(style.borderRadius) > 0;
+    })));
     await panel.keyboard.press("Escape");
     await until(() => focused(shortcuts), "Faltó devolver el foco a Atajos de teclado");
     await search.waitFor();
@@ -1349,7 +1360,7 @@ test("el avatar recupera el enlace al reiniciar Chrome, tolera un fallo de red y
   await first.locator("header img").waitFor();
   await context.close();
   const panel = await openPanel();
-  const account = panel.getByRole("button", { name: "Sincronización con Google Drive" });
+  const account = panel.getByRole("button", { name: "Menú de usuario" });
   const image = account.locator("img");
   await image.waitFor();
   assert.equal(await image.getAttribute("src"), photoLink);

@@ -10,7 +10,7 @@ export const CATALOG_SORT = Object.freeze({
 /** Operaciones que comparten el panel y el proceso de fondo para organizar esta instalación. */
 export const CATALOG_ACTION = Object.freeze({
   ADD_SECTION: "add-section", RENAME_SECTION: "rename-section", REMOVE_SECTION: "remove-section",
-  MOVE_SECTION: "move-section", SET_EXPANDED: "set-expanded", SORT: "sort",
+  MOVE_SECTION: "move-section-including-general", SET_EXPANDED: "set-expanded", SORT: "sort",
   ASSIGN: "assign", MOVE_WORKSPACE: "move-workspace", ORDER: "order",
 });
 

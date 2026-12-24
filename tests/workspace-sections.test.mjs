@@ -65,16 +65,19 @@ async function clickSectionName(toggle, name) {
   return toggle.evaluate(() => window.firstSectionFrame);
 }
 
-test("un panel actualizado permite recargar el fondo de 0.4.0 y plegar General sin perder espacios", async (testContext) => {
+for (const [version, revision] of [
+  ["0.4.0", RELEASE_040],
+  ["0.5.2 con General fija", "91fec2e4531d1c88d581d020b311b99cde919092"],
+]) test(`un panel actualizado permite recargar el fondo de ${version} y plegar General sin perder espacios`, async (testContext) => {
   // Usamos el proceso de fondo publicado para comprobar la incompatibilidad con mensajes reales.
-  if (spawnSync("git", ["cat-file", "-e", RELEASE_040]).status !== 0 &&
+  if (spawnSync("git", ["cat-file", "-e", revision]).status !== 0 &&
       execFileSync("git", ["rev-parse", "--is-shallow-repository"], { encoding: "utf8" }).trim() === "true") {
-    return testContext.skip("El clon superficial no incluye la versión 0.4.0");
+    return testContext.skip(`El clon superficial no incluye la versión ${version}`);
   }
   const root = await mkdtemp(resolve(tmpdir(), "next-desk-update-"));
   testContext.after(() => rm(root, { recursive: true, force: true }));
   const installation = resolve(root, "extension");
-  const archive = execFileSync("git", ["archive", RELEASE_040, "extension", "manifest.template.json"]);
+  const archive = execFileSync("git", ["archive", revision, "extension", "manifest.template.json"]);
   execFileSync("tar", ["-xf", "-", "-C", root], { input: archive });
   await cp(resolve(root, "manifest.template.json"), resolve(installation, "manifest.json"));
   const { context, page, button, readState, confirmName } = await openPanel(testContext, installation);

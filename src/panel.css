@@ -126,10 +126,18 @@ body {
 
 .drive-sync-note a { color: var(--accent-text); text-underline-offset: .2em; }
 
+.account-sync {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-block-end: var(--space-1);
+  border-block-end: 1px solid var(--border);
+}
+.account-sync h2 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.account-menu > button[data-slot="button"] { inline-size: 100%; justify-content: start; color: var(--foreground); }
 .panel-tools { display: flex; }
 @media (max-width: 19.99rem) {
   .panel { padding-inline: var(--space-2); }
-  .workspace-create-actions [data-slot="button-group"] > button:first-child svg { display: none; }
 }
 .workspace-create-actions {
   display: flex;
@@ -187,8 +195,8 @@ body {
   margin: 0;
   font-size: var(--text-sm);
 }
-.shortcut-list { grid-template-columns: minmax(0, 1fr) max-content; }
-.shortcut-list dd { text-align: end; }
+.workspace-activity.shortcut-list { grid-template-columns: minmax(0, 1fr) max-content; align-items: center; gap: var(--space-2); }
+.shortcut-list dd { display: flex; justify-content: end; gap: var(--space-1); }
 .workspace-activity dt { color: var(--text-secondary); }
 .workspace-activity dd { margin: 0; }
 .workspace-activity time { font-variant-numeric: tabular-nums; }
@@ -304,7 +312,6 @@ body {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.workspace-activity kbd { font: inherit; font-weight: 600; }
 .workspace-domains > span { overflow-wrap: anywhere; }
 .workspace-dialog { grid-template-columns: minmax(0, 1fr); }
 .tab-list {
