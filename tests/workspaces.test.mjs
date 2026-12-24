@@ -483,8 +483,20 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
     await panel.evaluate((url) => chrome.windows.create({ url }), anchor.url);
     await until(() => context.pages().filter((page) => page.url() === anchor.url).length === 2,
       "Falta la segunda ventana con el mismo identificador");
+    const linkedId = await panel.evaluate(async (url) =>
+      (await chrome.tabs.query({})).find((tab) => tab.url === url).windowId, liveUrl);
+    const lastOpened = () => panel.evaluate(async (windowId) => {
+      const { workspaceWindows } = await chrome.storage.session.get("workspaceWindows");
+      const id = Object.keys(workspaceWindows).find((id) => workspaceWindows[id] === windowId);
+      return (await chrome.storage.local.get("workspaceCatalog")).workspaceCatalog.activity[id].openedAt;
+    }, linkedId);
     await open.click();
+    const previousOpening = await lastOpened();
     await panel.getByRole("button", { name: "Ir a la ventana vinculada" }).click({ timeout: 3000 });
+    await panel.getByRole("dialog", { name: "¿Fusionar las ventanas?" }).waitFor({ state: "hidden" });
+    // Chromium sin interfaz informa varias ventanas enfocadas a la vez.
+    assert.ok(await lastOpened() > previousOpening);
+    assert.ok(await panel.evaluate(async (id) => (await chrome.windows.get(id)).focused, linkedId));
     assert.equal(context.pages().filter((page) => page.url() === anchor.url).length, 2);
     await context.close();
     panel = await launch();
