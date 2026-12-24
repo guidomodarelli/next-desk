@@ -1,6 +1,6 @@
 import { NEW_TAB } from "./workspace-model.js";
 
-const WORKSPACE_TAB_PAGE = "workspace-tab.html";
+export const WORKSPACE_TAB_PAGE = "workspace-tab.html";
 
 export function workspaceTabUrl(workspaceId) {
   return chrome.runtime.getURL(`${WORKSPACE_TAB_PAGE}#${encodeURIComponent(workspaceId)}`);

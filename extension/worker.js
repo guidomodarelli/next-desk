@@ -7,11 +7,13 @@ import {
   WorkspaceError, captureSnapshot, readBackup, restorableUrl, workspaceName,
 } from "./workspace-model.js";
 import { installDriveSync } from "./drive-sync/controller.js";
-import { findRestoredWindows } from "./workspace-recovery.js";
+import { findRestoredWindows, restoredBindings } from "./workspace-recovery.js";
+import { mergeWorkspaceWindows, planWindowMerge } from "./workspace-merge.js";
 import { authorizesRemoval, closeWorkspaceWindow, removalConfirmation } from "./workspace-removal.js";
 import { discardWorkspaceTab, ensureWorkspaceTab, workspaceIdFromTab, workspaceTabUrl } from "./workspace-tab.js";
 
 const NORMAL_WINDOW = "normal";
+const DRAG_RETRY_DELAYS = [100, 300, 600, 1000, 2000, 4000];
 const MOVE_TO_END = -1;
 const RECENT_LIMIT = 2;
 const DEFAULT_WORKSPACE_NUMBER_KEY = "defaultWorkspaceNumber";
@@ -48,6 +50,17 @@ async function getBindings() {
   return (await chrome.storage.session.get(BINDINGS_KEY))[BINDINGS_KEY] ?? {};
 }
 
+/** Restablece la sesión sin guardar una captura parcial durante el arranque de Chrome. */
+async function restoreWindowBindings() {
+  const [workspaces, bindings] = await Promise.all([getWorkspaces(), getBindings()]);
+  if (workspaces.every(({ id }) => Object.hasOwn(bindings, id))) return;
+  const windows = await chrome.windows.getAll({ populate: true, windowTypes: [NORMAL_WINDOW] });
+  const restored = restoredBindings(workspaces, bindings, windows.filter(({ id }) => !closingWindows.has(id)));
+  if (Object.keys(restored).length) {
+    await chrome.storage.session.set({ [BINDINGS_KEY]: { ...bindings, ...restored } });
+  }
+}
+
 async function bindWindow(workspaceId, windowId) {
   const bindings = await getBindings();
   bindings[workspaceId] = windowId;
@@ -68,12 +81,21 @@ async function getNormalWindow(windowId, { populate = false } = {}) {
   return windows.find((window) => window.id === windowId && !window.incognito);
 }
 
-async function maintainWorkspaceTab(windowId, workspaceId, tabs) {
+async function maintainWorkspaceTab(windowId, workspaceId, tabs, attempt = 0) {
   if (closingWindows.has(windowId)) return;
   try {
     await ensureWorkspaceTab(windowId, workspaceId, tabs ?? await chrome.tabs.query({ windowId }));
-  } catch {
-    console.error("Could not maintain the pinned workspace tab", { windowId, workspaceId });
+  } catch (error) {
+    // Chrome puede impedir cambios mientras el usuario sostiene la pestaña.
+    // Esperar fuera de la cola permite procesar el cierre o un cambio de vínculo.
+    if (attempt < DRAG_RETRY_DELAYS.length) {
+      setTimeout(() => track(async () => {
+        if ((await getBindings())[workspaceId] !== windowId || !await getNormalWindow(windowId)) return;
+        await maintainWorkspaceTab(windowId, workspaceId, undefined, attempt + 1);
+      }, windowId), DRAG_RETRY_DELAYS[attempt]);
+      return;
+    }
+    console.error("No se pudo mantener la pestaña del espacio", { windowId, workspaceId, error });
   }
 }
 
@@ -502,8 +524,22 @@ async function dispatch(message) {
       await recordRecentWorkspace(workspace.id);
       return {};
     }
-    case MESSAGE.OPEN:
+    case MESSAGE.OPEN: {
+      if (!message.openCopy) {
+        const plan = await planWindowMerge(workspace.id, bindings, message.windowId);
+        if (message.mergeToken !== undefined) {
+          if (!plan || plan.confirmation.token !== message.mergeToken) {
+            throw new WorkspaceError("Las ventanas cambiaron. Cerrá este aviso y volvé a abrir el espacio para revisarlas.");
+          }
+          await mergeWorkspaceWindows(plan);
+          await bindWindow(workspace.id, plan.target.windowId);
+          await persistWindow(plan.target.windowId);
+          return openWorkspace(workspace);
+        }
+        if (plan) return { recovery: { windowId: null, merge: plan.confirmation } };
+      }
       return openWorkspace(workspace, { openCopy: message.openCopy === true });
+    }
     case MESSAGE.LINK:
       return linkWindow(workspace, message.windowId, workspaces, bindings);
     case MESSAGE.RECOVER: {
@@ -576,6 +612,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
+// Al recargar la extensión también se pierde storage.session, sin un nuevo inicio de Chrome.
+track(restoreWindowBindings);
+chrome.runtime.onStartup.addListener(() => track(restoreWindowBindings));
+
 chrome.runtime.onInstalled.addListener(() => {
   const tabContext = chrome.contextMenus.ContextType?.TAB;
   chrome.contextMenus.create({
@@ -619,22 +659,41 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 chrome.tabs.onCreated.addListener((tab) => trackWindow(tab.windowId));
-chrome.tabs.onUpdated.addListener((tabId, changes, tab) => trackWindow(tab.windowId));
+chrome.tabs.onUpdated.addListener((tabId, changes, tab) => {
+  // Chrome puede terminar de restaurar pestañas después de onStartup.
+  if (changes.status === "complete" && workspaceIdFromTab(tab)) track(restoreWindowBindings);
+  trackWindow(tab.windowId);
+});
 chrome.tabs.onActivated.addListener(({ windowId }) => trackWindow(windowId));
 chrome.tabs.onMoved.addListener((tabId, { windowId }) => trackWindow(windowId));
-chrome.tabs.onAttached.addListener((tabId, { newWindowId }) => {
+
+/** Revisa el origen al soltar y retira el identificador solo si sigue en el destino. */
+function reconcileAttachedTab(tabId, newWindowId, attempt = 0) {
   track(async () => {
     const tab = await chrome.tabs.get(tabId).catch(() => null);
-    const id = tab && workspaceIdFromTab(tab);
+    const id = tab?.windowId === newWindowId && workspaceIdFromTab(tab);
     if (id) {
       const originalWindowId = (await getBindings())[id];
       if (originalWindowId !== undefined && originalWindowId !== newWindowId) {
-        await discardWorkspaceTab(newWindowId, id);
+        if (!attempt && await getNormalWindow(originalWindowId)) {
+          await maintainWorkspaceTab(originalWindowId, id);
+        }
+        try {
+          await discardWorkspaceTab(newWindowId, id);
+        } catch (error) {
+          if (attempt < DRAG_RETRY_DELAYS.length) {
+            setTimeout(() => reconcileAttachedTab(tabId, newWindowId, attempt + 1), DRAG_RETRY_DELAYS[attempt]);
+            return;
+          }
+          console.error("No se pudo retirar la pestaña trasladada", { tabId, originalWindowId, newWindowId, error });
+        }
       }
     }
     await persistWindow(newWindowId);
   }, newWindowId);
-});
+}
+
+chrome.tabs.onAttached.addListener((tabId, { newWindowId }) => reconcileAttachedTab(tabId, newWindowId));
 chrome.tabs.onDetached.addListener((tabId, { oldWindowId }) => trackWindow(oldWindowId));
 chrome.tabs.onRemoved.addListener((tabId, { windowId, isWindowClosing }) => {
   if (isWindowClosing) closingWindows.add(windowId);

@@ -385,7 +385,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
   }
 });
 
-test("offers a Chrome-restored window and keeps its live tabs when linked", { timeout: 60_000 }, async () => {
+test("recupera el vínculo al reiniciar Chrome y repone el identificador trasladado", { timeout: 60_000 }, async () => {
   const profile = await mkdtemp(resolve(tmpdir(), "next-desk-recovery-"));
   const website = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -423,13 +423,20 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
     await original.getByLabel("Borrador").fill("Sigue abierta");
     const liveUrl = `${url}?restaurada=1`;
     await original.evaluate((nextUrl) => history.replaceState(null, "", nextUrl), liveUrl);
-    await panel.getByRole("button", { name: /Abrir Trabajo, Guardado, 1 pestaña/ }).click();
-    const dialog = panel.getByRole("dialog", { name: "Encontramos una ventana" });
-    await dialog.waitFor();
-    assert.equal(context.pages().filter((page) => page.url() === liveUrl).length, 1);
-
-    await dialog.getByRole("button", { name: "Vincular ventana" }).click();
-    await panel.getByRole("button", { name: /Abrir Trabajo, (Abierto|Esta ventana), 1 pestaña/ }).waitFor();
+    const anchor = await panel.evaluate(async () => {
+      const [label] = await chrome.tabs.query({ url: chrome.runtime.getURL("workspace-tab.html*") });
+      return label;
+    });
+    assert.ok(anchor);
+    await panel.evaluate(async (tabId) => {
+      const destination = await chrome.windows.create({ url: "about:blank", focused: false });
+      await chrome.tabs.move(tabId, { windowId: destination.id, index: 0 });
+    }, anchor.id);
+    await until(() => panel.evaluate(async ({ id, windowId, url }) => {
+      const labels = (await chrome.tabs.query({})).filter((tab) => (tab.pendingUrl || tab.url) === url);
+      return labels.length === 1 && labels[0].id !== id && labels[0].windowId === windowId;
+    }, anchor), "El identificador no volvió a la ventana restaurada");
+    await panel.getByRole("button", { name: /Abrir Trabajo, (Abierto|Esta ventana), 1 pestaña/ }).click();
     assert.equal(await original.getByLabel("Borrador").inputValue(), "Sigue abierta");
     assert.equal(context.pages().filter((page) => page.url() === liveUrl).length, 1);
 
@@ -471,6 +478,63 @@ test("offers a Chrome-restored window and keeps its live tabs when linked", { ti
     assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     const menu = panel.getByRole("button", { name: `Acciones para ${longName}` });
     assert.equal(await menu.evaluate((trigger) => getComputedStyle(trigger).borderTopColor), "rgba(0, 0, 0, 0)");
+
+    // Una copia de la pestaña en otra ventana no autoriza elegir entre las dos.
+    await panel.evaluate((url) => chrome.windows.create({ url }), anchor.url);
+    await until(() => context.pages().filter((page) => page.url() === anchor.url).length === 2,
+      "Falta la segunda ventana con el mismo identificador");
+    await context.close();
+    panel = await launch();
+    await until(() => panel.evaluate(async (url) =>
+      (await chrome.tabs.query({})).filter((tab) => (tab.pendingUrl || tab.url) === url).length === 2,
+    anchor.url), "Chrome no restauró ambas ventanas");
+    const recovered = await panel.evaluate(async (name) =>
+      (await chrome.runtime.sendMessage({ type: "list" })).result.find((space) => space.name === name), longName);
+    assert.equal(recovered.open, false);
+    await panel.setViewportSize({ width: 280, height: 600 });
+    const shared = url + "?compartida";
+    const unique = url + "?otra";
+    const windows = await panel.evaluate(async ({ label, shared, unique, liveUrl }) => {
+      const anchors = (await chrome.tabs.query({})).filter((tab) => (tab.pendingUrl || tab.url) === label);
+      const added = [];
+      for (const { windowId } of anchors) {
+        added.push(await chrome.tabs.create({ windowId, url: shared, active: false }));
+      }
+      const original = (await chrome.tabs.query({})).find((tab) => (tab.pendingUrl || tab.url) === liveUrl);
+      const other = anchors.find((tab) => tab.windowId !== original.windowId);
+      added.push(await chrome.tabs.create({ windowId: other.windowId, url: unique, active: false }));
+      return { ids: anchors.map((tab) => tab.windowId), added };
+    }, { label: anchor.url, shared, unique, liveUrl });
+    for (const tab of windows.added) await waitForNavigation(panel, tab.id, tab.pendingUrl || tab.url);
+    const openRestored = panel.getByRole("button", { name: new RegExp(`Abrir ${longName}`) });
+    await openRestored.click();
+    const merge = panel.getByRole("dialog", { name: "¿Fusionar las ventanas?" });
+    await merge.waitFor({ timeout: 5000 });
+    await merge.getByText(/Se cerrará 1 copia/).waitFor({ timeout: 3000 });
+    assert.equal(await merge.evaluate((element) => element.scrollWidth <= element.clientWidth), true);
+    await merge.getByRole("button", { name: "Cancelar" }).click();
+    await merge.waitFor({ state: "hidden" });
+    const readTabs = () => panel.evaluate(async (ids) =>
+      (await chrome.tabs.query({})).filter((tab) => ids.includes(tab.windowId)), windows.ids);
+    assert.equal((await readTabs()).filter((tab) => tab.url === shared).length, 2);
+    await openRestored.click();
+    await merge.waitFor();
+    const extra = await panel.evaluate((windowId) => chrome.tabs.create({ windowId, url: "about:blank" }), windows.ids[0]);
+    await merge.getByRole("button", { name: "Fusionar ventanas" }).click();
+    await merge.getByText(/Las ventanas cambiaron/).waitFor({ timeout: 5000 });
+    assert.equal((await readTabs()).filter((tab) => tab.url === shared).length, 2);
+    await panel.evaluate((id) => chrome.tabs.remove(id), extra.id);
+    await merge.getByRole("button", { name: "Cancelar" }).click();
+    await merge.waitFor({ state: "hidden" });
+    await openRestored.click();
+    await merge.getByRole("button", { name: "Fusionar ventanas" }).click();
+    await merge.waitFor({ state: "hidden", timeout: 5000 });
+    const merged = await readTabs();
+    assert.equal(new Set(merged.map((tab) => tab.windowId)).size, 1);
+    for (const expected of [shared, unique, liveUrl, anchor.url]) {
+      assert.equal(merged.filter((tab) => tab.url === expected).length, 1, expected);
+    }
+    assert.ok(merged.some((tab) => tab.id === windows.added[2].id));
   } finally {
     await context?.close();
     website.closeAllConnections();
@@ -566,6 +630,21 @@ test("keeps a named workspace tab first among unpinned tabs, updates it on renam
     assert.equal(await panel.evaluate(async ({ windowId, url }) =>
       (await chrome.tabs.query({ windowId })).some((tab) => (tab.pendingUrl || tab.url) === url),
     { windowId: foreignWindow, url: separateUrl }), true);
+
+    await createNamedSpace(panel, "Destino");
+    await openSavedSpace(panel, "Destino");
+    const destination = await until(() => panel.evaluate(async (url) =>
+      (await chrome.tabs.query({})).find((tab) => tab.url.startsWith(chrome.runtime.getURL("workspace-tab.html#"))
+        && tab.url !== url), labelUrl), "Falta la pestaña de Destino");
+    const [source] = await getWorkspaceTabs();
+    await panel.evaluate(({ id, windowId }) => chrome.tabs.move(id, { windowId, index: 0 }),
+      { id: source.id, windowId: destination.windowId });
+    await until(async () => {
+      const labels = await getWorkspaceTabs();
+      return labels.length === 1 && labels[0].windowId === anchor.windowId && labels[0].index === 1;
+    }, "El traslado entre espacios dejó un identificador en la ventana equivocada");
+    assert.deepEqual(await panel.evaluate(async (windowId) =>
+      (await chrome.tabs.query({ windowId })).map((tab) => tab.url), destination.windowId), [destination.url]);
 
     await panel.getByRole("button", { name: "Acciones para Trabajo & planificación" }).click();
     await panel.getByRole("menuitem", { name: "Eliminar espacio" }).click();
