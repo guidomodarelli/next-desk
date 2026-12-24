@@ -1032,7 +1032,16 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await sectionSearch.press("Escape");
     await sectionSearch.waitFor({ state: "hidden", timeout: 3000 });
     await moveTo.press("ArrowRight");
-    await sectionSearch.fill("prod");
+    await sectionSearch.waitFor();
+    await panel.getByRole("menuitem", { name: "Archivo", exact: true }).hover();
+    await panel.keyboard.type("prod");
+    assert.equal(await sectionSearch.inputValue(), "prod");
+    await panel.keyboard.press("ArrowDown");
+    await until(() => panel.getByRole("menuitem", { name: "Producto", exact: true })
+      .evaluate((item) => item === document.activeElement), "Falta enfocar el primer destino");
+    await panel.keyboard.press("ArrowUp");
+    assert.ok(await sectionSearch.evaluate((input) => input === document.activeElement));
+    assert.equal(await sectionSearch.inputValue(), "prod");
     assert.equal(await panel.getByRole("menuitem", { name: "Archivo", exact: true }).count(), 0);
     await panel.getByRole("menuitem", { name: "Producto", exact: true }).click();
     await product.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
