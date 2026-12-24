@@ -280,9 +280,9 @@ function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onAltern
       {error && <Alert tone="danger" title={error} />}
       <div className="dialog-actions">
         <DialogClose asChild><Button variant="ghost" disabled={busy}>Cancelar</Button></DialogClose>
-        {merge?.linked && <Button variant="secondary" disabled={busy} onClick={onAlternative}>Ir a la ventana vinculada</Button>}
+        {merge?.linked && <Button variant="ghost" disabled={busy} onClick={onAlternative}>Ir a la ventana vinculada</Button>}
         {merge ? <Button loading={busy} onClick={onRecover}>Fusionar ventanas</Button>
-          : <Button variant={candidates ? "secondary" : "primary"} disabled={busy} onClick={onAlternative}>Abrir copia</Button>}
+          : <Button variant={candidates ? "ghost" : "primary"} disabled={busy} onClick={onAlternative}>Abrir copia</Button>}
         {candidates && <Button loading={busy} onClick={onRecover}>Vincular ventana</Button>}
       </div>
     </DialogContent>

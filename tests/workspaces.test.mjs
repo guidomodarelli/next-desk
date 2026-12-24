@@ -492,7 +492,14 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
     }, linkedId);
     await open.click();
     const previousOpening = await lastOpened();
-    await panel.getByRole("button", { name: "Ir a la ventana vinculada" }).click({ timeout: 3000 });
+    const linkedWindow = panel.getByRole("button", { name: "Ir a la ventana vinculada" });
+    await panel.mouse.move(0, 0);
+    await linkedWindow.waitFor({ timeout: 3000 });
+    assert.deepEqual(await linkedWindow.evaluate((button) => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.borderTopColor];
+    }), ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"]);
+    await linkedWindow.click();
     await panel.getByRole("dialog", { name: "¿Fusionar las ventanas?" }).waitFor({ state: "hidden" });
     // Chromium sin interfaz informa varias ventanas enfocadas a la vez.
     assert.ok(await lastOpened() > previousOpening);
