@@ -1,5 +1,6 @@
 import { NEW_TAB } from "./workspace-model.js";
 
+const MOVE_TO_END = -1;
 export const WORKSPACE_TAB_PAGE = "workspace-tab.html";
 
 export function workspaceTabUrl(workspaceId) {
@@ -84,4 +85,19 @@ export async function discardWorkspaceTab(windowId, workspaceId) {
   }
 
   await removeWorkspaceTabs(anchors, windowId);
+}
+
+/** Traslada una pestaña al final de su bloque y recupera el fijado que Chrome puede quitar. */
+export async function moveLiveTab(tab, windowId) {
+  const index = tab.pinned ? (await chrome.tabs.query({ windowId, pinned: true })).length : MOVE_TO_END;
+  const moved = await chrome.tabs.move(tab.id, { windowId, index });
+  if (moved?.windowId !== windowId) throw new Error("La pestaña no llegó a la ventana de destino.");
+  if (tab.pinned && !moved.pinned) {
+    try {
+      await chrome.tabs.update(tab.id, { pinned: true });
+    } catch (error) {
+      console.error("No se pudo fijar la pestaña trasladada", { tabId: tab.id, windowId, error });
+      return "La pestaña se movió. Chrome no pudo fijarla en el destino.";
+    }
+  }
 }

@@ -38,7 +38,7 @@ type RemovalConfirmation =
   | { kind: "window"; windowId: number; tabIds: number[] };
 
 interface Recovery {
-  merge?: { token: string; moveCount: number; duplicateCount: number; current: boolean };
+  merge?: { linked: boolean; token: string; moveCount: number; duplicateCount: number; current: boolean };
   windowId: number | null;
   tabId?: number;
 }
@@ -255,14 +255,14 @@ function mergeDescription(name: string, merge: NonNullable<Recovery["merge"]>) {
   return `${summary} ${copies} con la misma URL. Guardá los borradores antes de continuar.`;
 }
 
-function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onCopy, onRecover, restoreFocus }: {
+function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onAlternative, onRecover, restoreFocus }: {
   open: boolean;
   busy: boolean;
   name: string;
   recovery: Recovery;
   error: string;
   onDismiss: () => void;
-  onCopy: () => void;
+  onAlternative: () => void;
   onRecover: () => void;
   restoreFocus: (event: Event) => void;
 }) {
@@ -280,8 +280,9 @@ function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onCopy, 
       {error && <Alert tone="danger" title={error} />}
       <div className="dialog-actions">
         <DialogClose asChild><Button variant="ghost" disabled={busy}>Cancelar</Button></DialogClose>
+        {merge?.linked && <Button variant="secondary" disabled={busy} onClick={onAlternative}>Ir a la ventana vinculada</Button>}
         {merge ? <Button loading={busy} onClick={onRecover}>Fusionar ventanas</Button>
-          : <Button variant={candidates ? "secondary" : "primary"} disabled={busy} onClick={onCopy}>Abrir copia</Button>}
+          : <Button variant={candidates ? "secondary" : "primary"} disabled={busy} onClick={onAlternative}>Abrir copia</Button>}
         {candidates && <Button loading={busy} onClick={onRecover}>Vincular ventana</Button>}
       </div>
     </DialogContent>
@@ -608,9 +609,13 @@ function Panel() {
     {dialog?.selection.type === "recover" &&
       <RecoveryDialog key={dialog.version} open={dialog.open} busy={busy} name={dialog.selection.workspace.name}
         recovery={dialog.selection.recovery} error={dialogError} onDismiss={closeDialog} restoreFocus={restoreFocus}
-        onCopy={() => {
+        onAlternative={() => {
           if (dialog.selection.type !== "recover") return;
           const { workspace, recovery } = dialog.selection;
+          if (recovery.merge?.linked) {
+            void workspaceAction("open", workspace, { focusLinked: true }, true);
+            return;
+          }
           const type = recovery.tabId === undefined ? "open" : "move";
           void workspaceAction(type, workspace, { openCopy: true, tabId: recovery.tabId }, true);
         }}

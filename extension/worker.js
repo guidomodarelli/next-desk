@@ -10,11 +10,10 @@ import { installDriveSync } from "./drive-sync/controller.js";
 import { findRestoredWindows, restoredBindings } from "./workspace-recovery.js";
 import { mergeWorkspaceWindows, planWindowMerge } from "./workspace-merge.js";
 import { authorizesRemoval, closeWorkspaceWindow, removalConfirmation } from "./workspace-removal.js";
-import { discardWorkspaceTab, ensureWorkspaceTab, workspaceIdFromTab, workspaceTabUrl } from "./workspace-tab.js";
+import { moveLiveTab, discardWorkspaceTab, ensureWorkspaceTab, workspaceIdFromTab, workspaceTabUrl } from "./workspace-tab.js";
 
 const NORMAL_WINDOW = "normal";
 const DRAG_RETRY_DELAYS = [100, 300, 600, 1000, 2000, 4000];
-const MOVE_TO_END = -1;
 const RECENT_LIMIT = 2;
 const DEFAULT_WORKSPACE_NUMBER_KEY = "defaultWorkspaceNumber";
 const DEFAULT_WORKSPACE_NAME = /^Espacio ([1-9]\d*)$/i;
@@ -277,27 +276,15 @@ async function moveTabToWorkspace({ windowId: sourceWindowId, tabId, openCopy },
     placeholder = await chrome.tabs.create({ windowId: sourceWindowId, active: false });
   }
 
-  let moved;
+  let warning = destination.warning;
   try {
-    const index = tab.pinned
-      ? (await chrome.tabs.query({ windowId: destination.windowId, pinned: true })).length
-      : MOVE_TO_END;
-    moved = await chrome.tabs.move(tab.id, { windowId: destination.windowId, index });
-    if (moved?.windowId !== destination.windowId) throw new Error("Tab did not reach the requested window");
+    warning = await moveLiveTab(tab, destination.windowId) ?? warning;
   } catch {
     if (placeholder) {
       const current = await chrome.tabs.get(placeholder.id).catch(() => null);
       if (current && (current.pendingUrl || current.url) === NEW_TAB) await chrome.tabs.remove(current.id).catch(() => {});
     }
     throw new WorkspaceError("Chrome no pudo mover la pestaña. Revisá la ventana de destino y volvé a intentar.");
-  }
-  let warning = destination.warning;
-  if (tab.pinned && !moved.pinned) {
-    try {
-      await chrome.tabs.update(tab.id, { pinned: true });
-    } catch {
-      warning = "La pestaña se movió. Chrome no pudo fijarla en el destino.";
-    }
   }
   try {
     await persistWindow(destination.windowId);
@@ -525,6 +512,13 @@ async function dispatch(message) {
       return {};
     }
     case MESSAGE.OPEN: {
+      if (message.focusLinked) {
+        const window = await getNormalWindow(bindings[workspace.id]);
+        if (!window) throw new WorkspaceError("La ventana vinculada se cerró. Volvé a abrir el espacio.");
+        await focusWindow(window);
+        await recordRecentWorkspace(workspace.id);
+        return {};
+      }
       if (!message.openCopy) {
         const plan = await planWindowMerge(workspace.id, bindings, message.windowId);
         if (message.mergeToken !== undefined) {

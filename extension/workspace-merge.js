@@ -1,7 +1,5 @@
 import { NEW_TAB, WorkspaceError, restorableUrl } from "./workspace-model.js";
-import { WORKSPACE_TAB_PAGE, isWorkspaceTab, workspaceIdFromTab } from "./workspace-tab.js";
-
-const MOVE_TO_END = -1;
+import { WORKSPACE_TAB_PAGE, moveLiveTab, isWorkspaceTab, workspaceIdFromTab } from "./workspace-tab.js";
 
 function pageUrl(tab) {
   const url = restorableUrl(tab.pendingUrl || tab.url);
@@ -42,7 +40,7 @@ export async function planWindowMerge(id, bindings, panelWindowId) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(state)));
   const confirmation = {
     token: btoa(String.fromCharCode(...new Uint8Array(digest))),
-    moveCount: moves.length, duplicateCount: duplicates.length, current: target.windowId === panelWindowId,
+    linked: bindings[id] !== undefined, moveCount: moves.length, duplicateCount: duplicates.length, current: target.windowId === panelWindowId,
   };
   return { target, source, moves, duplicates, confirmation };
 }
@@ -56,7 +54,8 @@ export async function mergeWorkspaceWindows(plan) {
       if (live.windowId !== source.windowId || (live.pendingUrl || live.url) !== (tab.pendingUrl || tab.url)) {
         throw new WorkspaceError("Cambió una pestaña durante el traslado.");
       }
-      await chrome.tabs.move(tab.id, { windowId: target.windowId, index: tab.pinned ? 0 : MOVE_TO_END });
+      const warning = await moveLiveTab(tab, target.windowId);
+      if (warning) throw new WorkspaceError(warning);
     }
     for (const { tab, original } of duplicates) {
       const [copy, kept] = await Promise.all([chrome.tabs.get(tab.id), chrome.tabs.get(original.id)]);
@@ -64,6 +63,7 @@ export async function mergeWorkspaceWindows(plan) {
           pageUrl(copy) !== pageUrl(tab) || pageUrl(kept) !== pageUrl(tab)) {
         throw new WorkspaceError("Cambió una de las páginas repetidas.");
       }
+      if (copy.pinned && !kept.pinned) await chrome.tabs.update(kept.id, { pinned: true });
       await chrome.tabs.remove(tab.id);
     }
     const remaining = await chrome.tabs.query({ windowId: source.windowId });

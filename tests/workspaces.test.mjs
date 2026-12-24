@@ -483,6 +483,9 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
     await panel.evaluate((url) => chrome.windows.create({ url }), anchor.url);
     await until(() => context.pages().filter((page) => page.url() === anchor.url).length === 2,
       "Falta la segunda ventana con el mismo identificador");
+    await open.click();
+    await panel.getByRole("button", { name: "Ir a la ventana vinculada" }).click({ timeout: 3000 });
+    assert.equal(context.pages().filter((page) => page.url() === anchor.url).length, 2);
     await context.close();
     panel = await launch();
     await until(() => panel.evaluate(async (url) =>
@@ -503,6 +506,12 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
       const original = (await chrome.tabs.query({})).find((tab) => (tab.pendingUrl || tab.url) === liveUrl);
       const other = anchors.find((tab) => tab.windowId !== original.windowId);
       added.push(await chrome.tabs.create({ windowId: other.windowId, url: unique, active: false }));
+      const current = (await chrome.windows.getCurrent()).id;
+      const incoming = anchors.find((tab) => tab.windowId !== current) ?? other;
+      for (const suffix of ["primera", "segunda"]) {
+        added.push(await chrome.tabs.create({ windowId: incoming.windowId, pinned: true, active: false,
+          index: added.length - 3, url: unique + "#" + suffix }));
+      }
       return { ids: anchors.map((tab) => tab.windowId), added };
     }, { label: anchor.url, shared, unique, liveUrl });
     for (const tab of windows.added) await waitForNavigation(panel, tab.id, tab.pendingUrl || tab.url);
@@ -535,6 +544,8 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
       assert.equal(merged.filter((tab) => tab.url === expected).length, 1, expected);
     }
     assert.ok(merged.some((tab) => tab.id === windows.added[2].id));
+    assert.deepEqual(merged.filter((tab) => tab.pinned).map((tab) => tab.url),
+      [unique + "#primera", unique + "#segunda"]);
   } finally {
     await context?.close();
     website.closeAllConnections();
