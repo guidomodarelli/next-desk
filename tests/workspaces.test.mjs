@@ -976,8 +976,21 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     assert.equal(await background(planningRow), transparent);
     assert.equal(await background(planningOpen), transparent);
     await panel.emulateMedia({ reducedMotion: "reduce" });
+    const actionsHint = panel.getByRole("tooltip").filter({ hasText: "Acciones" });
+    await detailsMenu.click();
+    await panel.getByRole("menuitem", { name: "Más detalles" }).waitFor();
+    await panel.mouse.move(1, 1);
+    await panel.keyboard.press("Escape");
+    await until(() => detailsMenu.evaluate((button) => document.activeElement === button),
+      "Cerrar el menú debe devolver el foco al botón");
+    assert.equal(await actionsHint.count(), 0);
+    await panel.keyboard.press("Shift+Tab");
+    await panel.keyboard.press("Tab");
+    await actionsHint.waitFor({ timeout: 2000 });
+    await panel.keyboard.press("Escape");
+    await actionsHint.waitFor({ state: "hidden" });
     await detailsMenu.hover();
-    await panel.getByRole("tooltip").filter({ hasText: "Acciones" }).waitFor();
+    await actionsHint.waitFor();
     const menuBackground = await detailsMenu.evaluate((trigger) => getComputedStyle(trigger).backgroundColor);
     assert.equal(menuBackground, "rgba(0, 0, 0, 0)");
     assert.equal(await planningRow.locator("time").count(), 0);
@@ -996,6 +1009,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await detailsDialog.waitFor({ state: "hidden" });
     await until(() => detailsMenu.evaluate((button) => document.activeElement === button),
       "Cerrar los detalles debe devolver el foco a las acciones del espacio");
+    assert.equal(await actionsHint.count(), 0);
 
     await panel.getByRole("button", { name: "Acciones para Espacio 1" }).click();
     await panel.getByRole("menuitem", { name: "Más detalles" }).click();
@@ -1055,7 +1069,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     });
     assert.deepEqual(sortingStyles, ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "none"]);
     await panel.getByRole("menu").waitFor({ state: "detached" });
-    await sort.focus();
+    await panel.getByRole("button", { name: "Acciones de sección Producto" }).press("Shift+Tab");
     await panel.getByRole("tooltip").filter({ hasText: "Ordenar" }).waitFor();
     await sort.press("Enter");
     await panel.getByRole("menuitem", { name: "Última modificación" }).click();

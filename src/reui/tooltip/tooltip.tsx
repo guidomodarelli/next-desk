@@ -19,7 +19,20 @@ interface TooltipProps {
 
 const HOVER_DELAY_MS = 250;
 
-/** Hides the hint while the same trigger's menu is open so Escape reaches that menu. */
+// El foco que devuelve Radix también puede tener :focus-visible. Solo Tab y Mayús+Tab
+// habilitan la ayuda para el siguiente foco, con un único registro por panel.
+let navigatingByTab = false;
+function resetNavigation() {
+  navigatingByTab = false;
+}
+window.addEventListener("keydown", (event) => {
+  navigatingByTab = event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey;
+}, true);
+window.addEventListener("focusin", resetNavigation);
+window.addEventListener("keyup", resetNavigation, true);
+window.addEventListener("blur", resetNavigation);
+
+/** Mantiene el foco al cerrar un menú sin reabrir su ayuda. */
 export function Tooltip({ content, children, side = "top", disabled = false, passThrough = false }: TooltipProps) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -29,7 +42,11 @@ export function Tooltip({ content, children, side = "top", disabled = false, pas
   return <TooltipPrimitive.Provider delayDuration={HOVER_DELAY_MS}>
     <TooltipPrimitive.Root disableHoverableContent={passThrough} open={open && !disabled}
       onOpenChange={(next) => { if (!disabled) setOpen(next); }}>
-      <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
+      <TooltipPrimitive.Trigger asChild onFocus={(event) => {
+        if (!navigatingByTab) event.preventDefault();
+      }}>
+        {children}
+      </TooltipPrimitive.Trigger>
       {!disabled && <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content className={styles.tooltip} data-pass-through={passThrough || undefined} side={side} sideOffset={6} collisionPadding={8}>
           {content}
