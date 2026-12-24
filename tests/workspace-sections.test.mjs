@@ -141,7 +141,7 @@ test("crear en una sección plegada solo la abre de forma permanente al confirma
   const before = await readState();
   const sectionId = before.workspaceCatalog.sections[0].id;
 
-  await create.focus();
+  await toggle.press("Tab");
   await page.getByRole("tooltip").filter({ hasText: "Nuevo espacio" }).waitFor();
   await create.press("Enter");
   assert.equal(await clients.getByRole("textbox").inputValue(), "Espacio 1");
