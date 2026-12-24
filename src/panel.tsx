@@ -38,6 +38,7 @@ type RemovalConfirmation =
   | { kind: "window"; windowId: number; tabIds: number[] };
 
 interface Recovery {
+  merge?: { linked: boolean; token: string; moveCount: number; duplicateCount: number; current: boolean };
   windowId: number | null;
   tabId?: number;
 }
@@ -243,28 +244,45 @@ function MovePicker({ open, busy, destinations, error, onDismiss, onSelect, rest
   </Dialog>;
 }
 
-function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onCopy, onRecover, restoreFocus }: {
+function mergeDescription(name: string, merge: NonNullable<Recovery["merge"]>) {
+  const { moveCount, duplicateCount, current } = merge;
+  const destination = current ? "esta ventana" : "la ventana principal";
+  const transfer = moveCount === 1 ? "Se moverá 1 pestaña" : `Se moverán ${moveCount} pestañas`;
+  const action = moveCount ? `${transfer} a ${destination}` : `Se conservará ${destination}`;
+  const summary = `«${name}» está en dos ventanas. ${action} y se cerrará la otra.`;
+  if (!duplicateCount) return summary;
+  const copies = duplicateCount === 1 ? "Se cerrará 1 copia" : `Se cerrarán ${duplicateCount} copias`;
+  return `${summary} ${copies} con la misma URL. Guardá los borradores antes de continuar.`;
+}
+
+function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onAlternative, onRecover, restoreFocus }: {
   open: boolean;
   busy: boolean;
   name: string;
   recovery: Recovery;
   error: string;
   onDismiss: () => void;
-  onCopy: () => void;
+  onAlternative: () => void;
   onRecover: () => void;
   restoreFocus: (event: Event) => void;
 }) {
+  const { merge } = recovery;
   const candidates = recovery.windowId !== null;
-  const description = candidates
-    ? `Hay una ventana abierta que coincide con «${name}». Podés vincularla y seguir ahí.`
-    : `Hay varias ventanas que coinciden con «${name}». Para vincular una, abrí el panel desde esa ventana.`;
+  const title = merge ? "¿Fusionar las ventanas?" : candidates ? "Encontramos una ventana" : "Encontramos varias ventanas";
+  const description = merge
+    ? mergeDescription(name, merge)
+    : candidates
+      ? `Hay una ventana abierta que coincide con «${name}». Podés vincularla y seguir ahí.`
+      : `Hay varias ventanas que coinciden con «${name}». Para vincular una, abrí el panel desde esa ventana.`;
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onDismiss(); }}>
-    <DialogContent title={candidates ? "Encontramos una ventana" : "Encontramos varias ventanas"} description={description}
+    <DialogContent title={title} description={description}
       closeLabel="Cerrar diálogo" className="workspace-dialog" onCloseAutoFocus={restoreFocus}>
       {error && <Alert tone="danger" title={error} />}
       <div className="dialog-actions">
         <DialogClose asChild><Button variant="ghost" disabled={busy}>Cancelar</Button></DialogClose>
-        <Button variant={candidates ? "secondary" : "primary"} disabled={busy} onClick={onCopy}>Abrir copia</Button>
+        {merge?.linked && <Button variant="ghost" disabled={busy} onClick={onAlternative}>Ir a la ventana vinculada</Button>}
+        {merge ? <Button loading={busy} onClick={onRecover}>Fusionar ventanas</Button>
+          : <Button variant={candidates ? "ghost" : "primary"} disabled={busy} onClick={onAlternative}>Abrir copia</Button>}
         {candidates && <Button loading={busy} onClick={onRecover}>Vincular ventana</Button>}
       </div>
     </DialogContent>
@@ -472,7 +490,7 @@ function Panel() {
         closeDialog();
       }
     };
-    const successText = type === "move" || typeof payload.tabId === "number" ? "Pestaña movida."
+    const successText = payload.mergeToken ? "Ventanas fusionadas." : type === "move" || typeof payload.tabId === "number" ? "Pestaña movida."
       : type === "recover" ? "Ventana vinculada." : "Espacio abierto.";
     return perform(() => request<WorkspaceActionResult>(type, { id: workspace.id, ...payload }),
       (result) => result.recovery ? undefined : successText,
@@ -591,15 +609,23 @@ function Panel() {
     {dialog?.selection.type === "recover" &&
       <RecoveryDialog key={dialog.version} open={dialog.open} busy={busy} name={dialog.selection.workspace.name}
         recovery={dialog.selection.recovery} error={dialogError} onDismiss={closeDialog} restoreFocus={restoreFocus}
-        onCopy={() => {
+        onAlternative={() => {
           if (dialog.selection.type !== "recover") return;
           const { workspace, recovery } = dialog.selection;
+          if (recovery.merge?.linked) {
+            void workspaceAction("open", workspace, { focusLinked: true }, true);
+            return;
+          }
           const type = recovery.tabId === undefined ? "open" : "move";
           void workspaceAction(type, workspace, { openCopy: true, tabId: recovery.tabId }, true);
         }}
         onRecover={() => {
           if (dialog.selection.type !== "recover") return;
           const { workspace, recovery } = dialog.selection;
+          if (recovery.merge) {
+            void workspaceAction("open", workspace, { mergeToken: recovery.merge.token }, true);
+            return;
+          }
           void workspaceAction("recover", workspace, { recoveryWindowId: recovery.windowId, tabId: recovery.tabId }, true);
         }} />}
     {dialog?.selection.type === "details" &&
