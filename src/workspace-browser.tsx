@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { AccordionGroup, AccordionSection } from "./reui/accordion/accordion";
 import { Button } from "./reui/button/button";
+import type { DropdownItem } from "./reui/dropdown-menu/dropdown-menu";
 import { DropdownMenu } from "./reui/dropdown-menu/dropdown-menu";
 import { EmptyState } from "./reui/empty-state/empty-state";
 import { SearchField } from "./reui/search-field/search-field";
@@ -47,15 +48,6 @@ const DATE_WITH_TIME = new Intl.DateTimeFormat("es-AR", { dateStyle: "long", tim
 
 type Section = { id: string; name: string };
 type Command = Record<string, unknown>;
-type RowAction = {
-  label: string;
-  onSelect: () => void;
-  disabled?: boolean;
-  icon?: ReactNode;
-  destructive?: boolean;
-  separatorBefore?: boolean;
-};
-
 interface WorkspaceBrowserProps {
   workspaces: Workspace[];
   catalog: Catalog;
@@ -71,7 +63,7 @@ interface WorkspaceBrowserProps {
   openWorkspace: (workspace: Workspace) => void;
   changeCatalog: (command: Command) => Promise<void>;
   organize: (command: Command, message?: string) => void;
-  renderRow: (match: WorkspaceMatch, actions: RowAction[]) => ReactNode;
+  renderRow: (match: WorkspaceMatch, actions: DropdownItem[]) => ReactNode;
 }
 
 export function Highlight({ parts }: { parts: TextPart[] }) {
@@ -118,12 +110,16 @@ const WorkspaceSectionRows = memo(function WorkspaceSectionRows({
   const ids = entries.map((entry) => entry.workspace.id);
   return entries.map((match, index) => {
     const assigned = catalog.placements[match.workspace.id] ?? GENERAL_SECTION;
-    const rowActions: RowAction[] = groups.filter((group) => group.id !== INACTIVE_SECTION && group.id !== assigned)
-      .map((target) => ({
-        label: `Mover a ${target.name}`, icon: <FolderInput size={14} />,
-        onSelect: () => organize({ action: CATALOG_ACTION.ASSIGN, id: match.workspace.id, sectionId: target.id }),
-        disabled: busy,
-      }));
+    const rowActions: DropdownItem[] = [];
+    const destinations = groups.filter((group) => group.id !== INACTIVE_SECTION && group.id !== assigned);
+    if (destinations.length) rowActions.push({
+      label: "Mover a", icon: <FolderInput size={14} aria-hidden="true" />, disabled: busy,
+      level: {
+        searchLabel: "Buscar sección",
+        items: destinations.map((target) => ({ label: target.name, value: target.id, disabled: busy })),
+        onValueChange: (sectionId) => organize({ action: CATALOG_ACTION.ASSIGN, id: match.workspace.id, sectionId }),
+      },
+    });
 
     if (!filtering && sort === CATALOG_SORT.MANUAL) {
       const reorder = (offset: number) => {
@@ -282,7 +278,7 @@ export function WorkspaceBrowser({
       onSelect: () => organize({ action: CATALOG_ACTION.SORT, sectionId: section.id, sort: candidate.value }),
       disabled: busy || candidate.value === sort,
     }));
-    const actions: RowAction[] = [];
+    const actions: DropdownItem[] = [];
     if (custom) {
       if (canCapture) actions.push({
         label: "Crear con esta ventana", icon: <PanelsTopLeft size={14} />,

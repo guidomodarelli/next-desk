@@ -1,3 +1,4 @@
+import { fold } from "./fold";
 import { CATALOG_SORT, GENERAL_SECTION, INACTIVE_SECTION, INACTIVITY_DAYS, manualOrder } from "../extension/workspace-catalog.js";
 import type { Catalog, Workspace } from "./use-workspaces";
 
@@ -15,10 +16,6 @@ const GRAPHEMES = new Intl.Segmenter("es", { granularity: "grapheme" });
 const SORT_NAME = new Intl.Collator("es", { sensitivity: "base", numeric: true });
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_DOMAIN_MATCHES = 2;
-
-export function fold(value: string) {
-  return value.normalize("NFD").replace(/\p{Mark}/gu, "").toLowerCase();
-}
 
 /** Matches folded text while preserving offsets into the original graphemes. */
 function highlight(text: string, terms: string[]): TextPart[] {

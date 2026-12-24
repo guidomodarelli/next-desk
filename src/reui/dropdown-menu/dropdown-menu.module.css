@@ -26,7 +26,7 @@ button.iconTrigger[data-slot="button"]:is(:hover, :active, [aria-expanded="true"
   outline: none;
   cursor: default;
 }
-.item[data-highlighted] { background: var(--surface-muted); }
+.item[data-highlighted], .cascader:has(input:focus) .item:not([data-disabled]):hover { background: var(--surface-muted); }
 .item[data-tone="danger"] { color: var(--danger); }
 .item[data-tone="danger"][data-highlighted] { background: color-mix(in oklab, var(--danger) 12%, transparent); }
 .item[data-disabled] { opacity: .5; }
@@ -34,3 +34,9 @@ button.iconTrigger[data-slot="button"]:is(:hover, :active, [aria-expanded="true"
 @media (pointer: coarse) { .item { min-block-size: 2.75rem; } }
 
 .checkedIcon { display: flex; inline-size: .875rem; }
+
+.branch { margin-inline-start: auto; }
+.cascader { inline-size: min(14rem, calc(var(--radix-dropdown-menu-content-available-width) - .5rem)); }
+.cascader [data-slot="field"] { padding: .25rem; }
+.cascader .item { overflow-wrap: anywhere; }
+.cascader p { margin: .5rem; color: var(--text-secondary); }

@@ -1,3 +1,4 @@
+import { accessToken } from "../extension/drive-sync/authorization.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
@@ -189,4 +190,14 @@ test("coalesces local changes and schedules another run only for edits after rea
   schedule.operationFinished();
   context.mock.timers.tick(debounce);
   assert.equal(uploads, 3);
+});
+
+test("un cliente OAuth inválido se distingue de un permiso pendiente sin revelar datos del proveedor", async () => {
+  const identity = { async getAuthToken() { throw new Error("OAuth2 request failed: bad client id: ejemplo.apps.googleusercontent.com"); } };
+  await assert.rejects(accessToken(true, identity), {
+    message: "Google rechazó el cliente OAuth. Verificá que esté registrado con el ID de esta instalación de Next Desk.",
+  });
+  await assert.rejects(accessToken(false, { async getAuthToken() { throw new Error("Not authorized"); } }), {
+    message: "Volvé a conectar tu cuenta de Google para sincronizar.",
+  });
 });
