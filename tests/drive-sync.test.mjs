@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { openGoogleDrive } from "../extension/drive-sync/client.js";
 import { createLocalChangeSchedule } from "../extension/drive-sync/local-changes.js";
+import { reconcileOrganization } from "../extension/drive-sync/organization.js";
+import { emptyCatalog } from "../extension/workspace-catalog.js";
 import { newSyncState, readSyncDocument, reconcileWorkspaces, SYNC_FORMAT_VERSION } from "../extension/drive-sync/model.js";
 
 const WORKSPACE_ID = "project";
@@ -200,4 +202,85 @@ test("un cliente OAuth inválido se distingue de un permiso pendiente sin revela
   await assert.rejects(accessToken(false, { async getAuthToken() { throw new Error("Not authorized"); } }), {
     message: "Volvé a conectar tu cuenta de Google para sincronizar.",
   });
+});
+
+/** Simula instalaciones que publican su documento y leen el de las demás. */
+function organizer(actor, catalog = {}) {
+  const installation = { state: device(actor), catalog: { ...emptyCatalog(), ...catalog } };
+  installation.publish = () => readSyncDocument({ version: SYNC_FORMAT_VERSION, actor, records: [],
+    organization: Object.values(installation.state.organization.owned) });
+  installation.sync = (others, workspaceIds = [WORKSPACE_ID]) => {
+    const result = reconcileOrganization(installation.state, installation.catalog,
+      others.map((other) => other.publish?.() ?? other), new Set(workspaceIds));
+    installation.state = { ...installation.state, organization: result.organization };
+    installation.catalog = result.catalog;
+  };
+  return installation;
+}
+
+const shared = ({ sections, generalIndex, placements }) => ({ sections, generalIndex, placements });
+
+test("dos equipos que organizan a la vez llegan a las mismas secciones y dejan de publicar cambios", () => {
+  const first = organizer("first", { sections: [{ id: "clients", name: "Clientes" }], placements: { [WORKSPACE_ID]: "clients" } });
+  const second = organizer("second", { sections: [{ id: "personal", name: "Personal" }], placements: { [WORKSPACE_ID]: "personal" },
+    generalIndex: 1, expanded: { personal: false } });
+  first.sync([]);
+  second.sync([]);
+  for (let round = 0; round < 3; round++) {
+    first.sync([second]);
+    second.sync([first]);
+  }
+  assert.deepEqual(shared(first.catalog), shared(second.catalog));
+  assert.deepEqual(first.catalog.sections.map(({ name }) => name).sort(), ["Clientes", "Personal"]);
+  assert.equal(second.catalog.expanded.personal, false);
+  assert.equal(first.catalog.expanded.personal, undefined);
+
+  const published = JSON.stringify([first.publish(), second.publish()]);
+  first.sync([second]);
+  second.sync([first]);
+  assert.equal(JSON.stringify([first.publish(), second.publish()]), published);
+});
+
+test("disolver una sección en un equipo devuelve sus espacios a General en el otro", () => {
+  const first = organizer("first", { sections: [{ id: "clients", name: "Clientes" }], placements: { [WORKSPACE_ID]: "clients" } });
+  const second = organizer("second");
+  first.sync([]);
+  second.sync([first]);
+  assert.equal(second.catalog.placements[WORKSPACE_ID], "clients");
+  second.catalog = { ...second.catalog, orders: { clients: [WORKSPACE_ID] }, sections: [], placements: {}, generalIndex: 0 };
+  second.sync([first]);
+  first.sync([second]);
+  assert.deepEqual(first.catalog.sections, []);
+  assert.deepEqual(first.catalog.placements, {});
+});
+
+test("conserva las secciones aunque el espacio llegue después o el otro equipo use una versión anterior", () => {
+  const first = organizer("first", { sections: [{ id: "clients", name: "Clientes" }], placements: { [WORKSPACE_ID]: "clients" } });
+  const second = organizer("second");
+  first.sync([]);
+  second.sync([first], []);
+  assert.deepEqual(second.catalog.placements, {});
+  second.sync([first]);
+  assert.equal(second.catalog.placements[WORKSPACE_ID], "clients");
+
+  const previousVersion = readSyncDocument({ version: SYNC_FORMAT_VERSION, actor: "old", records: [] });
+  const before = second.catalog;
+  second.sync([previousVersion]);
+  assert.equal(second.catalog, before);
+
+  // El estado guardado por la 0.6.1 no incluye la organización.
+  const { organization, ...legacy } = device("legacy");
+  const updated = reconcileOrganization(legacy, emptyCatalog(), [first.publish()], new Set([WORKSPACE_ID]));
+  assert.deepEqual(updated.catalog.sections, [{ id: "clients", name: "Clientes" }]);
+});
+
+test("rechaza una organización remota con secciones reservadas, nombres vacíos o revisiones repetidas", () => {
+  const read = (...organization) => readSyncDocument({ version: SYNC_FORMAT_VERSION, actor: "first", records: [], organization });
+  const record = (id, value) => ({ id, clock: { first: 1 }, value });
+  assert.equal(read(record("section:clients", "Clientes")).organization.length, 1);
+  for (const invalid of [
+    [record("section:general", "Otra")], [record("section:clients", " ")], [record("section:__proto__", "Clientes")],
+    [record("placement:project", "inactive")], [record("order", ["clients"])], [record("other", "x")],
+    [record("section:clients", "A"), record("section:clients", "B")],
+  ]) assert.throws(() => read(...invalid), /Invalid Next Desk organization/);
 });

@@ -1,15 +1,15 @@
 import { NAME_LIMIT, readWorkspace } from "../workspace-model.js";
+import { readOrganization } from "./organization.js";
+import {
+  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, signature, validId,
+} from "./revisions.js";
 
 export const DRIVE_SYNC_STATE = "driveSync";
 export const DRIVE_SYNC_STATUS = "driveSyncStatus";
 export const DRIVE_SYNC_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 export const SYNC_FORMAT_VERSION = 1;
 
-const SYNC_ID = /^[a-zA-Z0-9_-]{1,120}$/;
 const CONFLICT_SUFFIX = " (conflicto)";
-
-const signature = (value) => JSON.stringify(value);
-const emptyDictionary = () => Object.create(null);
 
 export function newSyncState() {
   return {
@@ -20,14 +20,10 @@ export function newSyncState() {
     fileCreated: false,
     observed: {},
     owned: {},
+    organization: { observed: {}, owned: {} },
     lastSyncedAt: null,
     deferredCount: 0,
   };
-}
-
-function validId(value) {
-  return typeof value === "string" && SYNC_ID.test(value) &&
-    !Object.prototype.hasOwnProperty.call(Object.prototype, value);
 }
 
 /** Validates a device document before any of its contents can change local workspaces. */
@@ -38,47 +34,17 @@ export function readSyncDocument(document) {
 
   const ids = new Set();
   const records = document.records.map((record) => {
-    if (!record || !validId(record.id) || ids.has(record.id) ||
-      !record.clock || typeof record.clock !== "object" || Array.isArray(record.clock)) {
+    if (!record || !validId(record.id) || ids.has(record.id)) {
       throw new Error("Invalid Next Desk workspace revision");
     }
     ids.add(record.id);
-    const clock = Object.entries(record.clock);
-    if (!clock.length || !clock.some(([actor]) => actor === document.actor) ||
-      clock.some(([actor, counter]) => !validId(actor) || !Number.isSafeInteger(counter) || counter < 1)) {
-      throw new Error("Invalid Next Desk revision clock");
-    }
     return {
       id: record.id,
-      clock: Object.fromEntries(clock),
+      clock: readClock(record.clock, document.actor),
       value: record.value === null ? null : readWorkspace(record.value, record.id),
     };
   });
-  return { actor: document.actor, records };
-}
-
-function mergeClocks(clocks) {
-  const merged = emptyDictionary();
-  for (const clock of clocks) {
-    for (const [actor, counter] of Object.entries(clock)) {
-      merged[actor] = Math.max(merged[actor] ?? 0, counter);
-    }
-  }
-  return merged;
-}
-
-function covers(first, second) {
-  return Object.entries(second).every(([actor, counter]) => (first[actor] ?? 0) >= counter);
-}
-
-function dominates(first, second) {
-  return covers(first, second) && Object.entries(first).some(([actor, counter]) => counter > (second[actor] ?? 0));
-}
-
-function addRecord(owned, actor, id, value, previous) {
-  const clock = mergeClocks([previous ?? {}, owned[id]?.clock ?? {}]);
-  clock[actor] = (clock[actor] ?? 0) + 1;
-  owned[id] = { id, clock, value };
+  return { actor: document.actor, records, organization: readOrganization(document.organization, document.actor) };
 }
 
 async function digest(text) {
@@ -88,12 +54,6 @@ async function digest(text) {
 
 async function makeConflictId(workspaceId, content) {
   return `conflict-${await digest(`${workspaceId}\n${content}`)}`;
-}
-
-function getDistinctHeads(records) {
-  const heads = records.filter((candidate) =>
-    !records.some((other) => other !== candidate && dominates(other.clock, candidate.clock)));
-  return new Map(heads.map((record) => [signature(record.value), record]));
 }
 
 /**
@@ -118,12 +78,7 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
     observed[id] = { fingerprint, clock: owned[id].clock };
   }
 
-  const candidates = new Map();
-  for (const record of [...Object.values(owned), ...remoteDocuments.flatMap((document) => document.records)]) {
-    const records = candidates.get(record.id) ?? [];
-    records.push(record);
-    candidates.set(record.id, records);
-  }
+  const candidates = groupRecords([...Object.values(owned), ...remoteDocuments.flatMap((document) => document.records)]);
 
   // An absent device file is not a deletion. Re-publish the last observed
   // revision if none of the available device documents still carries it.
@@ -138,8 +93,7 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
   let conflictCount = 0;
   for (const [id, records] of candidates) {
     const heads = getDistinctHeads(records);
-    const live = [...heads.entries()].filter(([, record]) => record.value !== null);
-    live.sort(([first], [second]) => first < second ? -1 : first > second ? 1 : 0);
+    const live = liveHeads(heads);
     const winner = live[0]?.[1] ?? heads.values().next().value;
     const clock = mergeClocks(records.map((record) => record.clock));
 

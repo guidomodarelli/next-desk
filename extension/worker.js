@@ -1,5 +1,5 @@
 import {
-  CATALOG_ACTION, WORKSPACE_CATALOG_KEY, catalogAfterWorkspaceChange, catalogForCreation, emptyCatalog, updateCatalog,
+  CATALOG_ACTION, LOCAL_CATALOG_ACTIONS, WORKSPACE_CATALOG_KEY, catalogAfterWorkspaceChange, catalogForCreation, emptyCatalog, updateCatalog,
 } from "./workspace-catalog.js";
 import {
   BACKUP_FILE_LIMIT, BACKUP_VERSION, BINDINGS_KEY, MESSAGE, MOVE_REQUEST_KEY, NEW_TAB,
@@ -43,10 +43,14 @@ async function getWorkspaces() {
   return (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY] ?? [];
 }
 
+function queueDriveSync() {
+  void driveSync.requestLocalChange().catch(() => console.error("Could not queue Drive sync for a local workspace change"));
+}
+
 /** Saves a local workspace edit and queues a Drive sync when connected. */
 async function saveLocalWorkspaces(workspaces, extraState = {}) {
   await chrome.storage.local.set({ ...extraState, [STORAGE_KEY]: workspaces });
-  void driveSync.requestLocalChange().catch(() => console.error("Could not queue Drive sync for a local workspace change"));
+  queueDriveSync();
 }
 
 async function getBindings() {
@@ -490,6 +494,7 @@ async function dispatch(message) {
     const members = command.action === CATALOG_ACTION.SET_EXPANDED ? [] : await getWorkspaces();
     const updated = updateCatalog(await getCatalog(), command, members);
     await chrome.storage.local.set({ [WORKSPACE_CATALOG_KEY]: updated });
+    if (!LOCAL_CATALOG_ACTIONS.has(command.action)) queueDriveSync();
     return {};
   }
 

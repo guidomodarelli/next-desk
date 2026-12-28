@@ -1,0 +1,146 @@
+/**
+ * Sincroniza las secciones, su orden y la ubicación de cada espacio.
+ * El plegado, el criterio de orden y las fechas siguen siendo propios de cada instalación.
+ * @module drive-sync/organization
+ */
+import { GENERAL_SECTION, INACTIVE_SECTION, orderedSections } from "../workspace-catalog.js";
+import { NAME_LIMIT } from "../workspace-model.js";
+import {
+  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, signature, validId,
+} from "./revisions.js";
+
+const ORDER_KEY = "order";
+const SECTION_PREFIX = "section:";
+const PLACEMENT_PREFIX = "placement:";
+
+function isCustomSection(id) {
+  return validId(id) && id !== GENERAL_SECTION && id !== INACTIVE_SECTION;
+}
+
+function isValidValue(key, value) {
+  if (key === ORDER_KEY) {
+    return Array.isArray(value) && value.every(validId) && new Set(value).size === value.length &&
+      value.includes(GENERAL_SECTION) && !value.includes(INACTIVE_SECTION);
+  }
+  return key.startsWith(SECTION_PREFIX)
+    ? typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= NAME_LIMIT
+    : isCustomSection(value);
+}
+
+function isValidKey(key) {
+  if (key === ORDER_KEY) return true;
+  if (typeof key !== "string") return false;
+  if (key.startsWith(SECTION_PREFIX)) return isCustomSection(key.slice(SECTION_PREFIX.length));
+  return key.startsWith(PLACEMENT_PREFIX) && validId(key.slice(PLACEMENT_PREFIX.length));
+}
+
+/**
+ * Valida la organización de otra instalación antes de aplicarla.
+ * @param {unknown} records Revisiones publicadas. Las versiones anteriores a la 0.6.2 no las incluyen.
+ * @param {string} publisher Instalación que publicó el documento.
+ * @returns {object[]} Revisiones válidas.
+ * @throws {Error} Si alguna revisión está repetida o tiene un formato desconocido.
+ */
+export function readOrganization(records = [], publisher) {
+  if (!Array.isArray(records)) throw new Error("Invalid Next Desk organization");
+  const keys = new Set();
+  return records.map((record) => {
+    if (!isValidKey(record?.id) || keys.has(record.id) ||
+      (record.value !== null && !isValidValue(record.id, record.value))) {
+      throw new Error("Invalid Next Desk organization revision");
+    }
+    keys.add(record.id);
+    return { id: record.id, clock: readClock(record.clock, publisher), value: record.value };
+  });
+}
+
+function catalogEntries(catalog) {
+  const entries = new Map(catalog.sections.map(({ id, name }) => [SECTION_PREFIX + id, name]));
+  for (const [workspaceId, sectionId] of Object.entries(catalog.placements)) {
+    entries.set(PLACEMENT_PREFIX + workspaceId, sectionId);
+  }
+  // Sin secciones propias no hay un orden elegido que pueda competir con el de otro equipo.
+  if (catalog.sections.length) {
+    entries.set(ORDER_KEY, orderedSections(catalog.sections, catalog.generalIndex).map(({ id }) => id));
+  }
+  return entries;
+}
+
+function withoutSections(values, removed) {
+  return Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => !removed.has(id)));
+}
+
+function applyEntries(catalog, entries, workspaceIds) {
+  const names = new Map([...entries].filter(([key]) => key.startsWith(SECTION_PREFIX))
+    .map(([key, name]) => [key.slice(SECTION_PREFIX.length), name]));
+  const saved = (entries.get(ORDER_KEY) ?? [GENERAL_SECTION]).filter((id) => id === GENERAL_SECTION || names.has(id));
+  const order = [...saved, ...[...names.keys()].filter((id) => !saved.includes(id)).sort()];
+  const placements = {};
+  for (const [key, sectionId] of entries) {
+    const workspaceId = key.startsWith(PLACEMENT_PREFIX) && key.slice(PLACEMENT_PREFIX.length);
+    if (workspaceId && names.has(sectionId) && workspaceIds.has(workspaceId)) placements[workspaceId] = sectionId;
+  }
+  const removed = new Set(catalog.sections.map(({ id }) => id).filter((id) => !names.has(id)));
+  return {
+    ...catalog,
+    sections: order.filter((id) => id !== GENERAL_SECTION).map((id) => ({ id, name: names.get(id) })),
+    generalIndex: order.indexOf(GENERAL_SECTION),
+    placements,
+    orders: withoutSections(catalog.orders, removed),
+    sorts: withoutSections(catalog.sorts, removed),
+    expanded: withoutSections(catalog.expanded, removed),
+  };
+}
+
+/**
+ * Combina la organización local con la de otras instalaciones sin crear copias en conflicto.
+ * Si dos equipos cambian lo mismo a la vez, todos eligen la misma versión.
+ * @param {object} state Estado de sincronización, con `organization` ausente antes de la 0.6.2.
+ * @param {object} catalog Catálogo local vigente.
+ * @param {object[]} remoteDocuments Documentos ya validados de las demás instalaciones.
+ * @param {Set<string>} workspaceIds Espacios que quedan en esta instalación después de combinar.
+ * @returns {{catalog: object, organization: {observed: object, owned: object}}} Catálogo y revisiones conocidas.
+ */
+export function reconcileOrganization(state, catalog, remoteDocuments, workspaceIds) {
+  const { actor } = state;
+  const observed = { ...state.organization?.observed };
+  const owned = { ...state.organization?.owned };
+  const local = catalogEntries(catalog);
+
+  for (const key of new Set([...local.keys(), ...Object.keys(observed)])) {
+    const value = local.get(key) ?? null;
+    if (observed[key] && signature(observed[key].value) === signature(value)) continue;
+    addRecord(owned, actor, key, value, observed[key]?.clock);
+    observed[key] = { value, clock: owned[key].clock };
+  }
+
+  const candidates = groupRecords([
+    ...Object.values(owned), ...remoteDocuments.flatMap((document) => document.organization ?? []),
+  ]);
+  // Si falta el archivo que publicó una revisión, esta instalación la vuelve a publicar.
+  for (const [key, previous] of Object.entries(observed)) {
+    const records = candidates.get(key) ?? [];
+    if (covers(mergeClocks(records.map((record) => record.clock)), previous.clock)) continue;
+    addRecord(owned, actor, key, previous.value, previous.clock);
+    candidates.set(key, [...records, owned[key]]);
+  }
+
+  const winners = new Map([...candidates].map(([key, records]) => {
+    const heads = getDistinctHeads(records);
+    const winner = liveHeads(heads)[0]?.[1] ?? heads.values().next().value;
+    return [key, { value: winner.value, clock: mergeClocks(records.map((record) => record.clock)) }];
+  }));
+  for (const [key, winner] of winners) {
+    // Espera al espacio o a la sección que falta. Registrarla ahora la publicaría como quitada.
+    const pending = key.startsWith(PLACEMENT_PREFIX) && winner.value !== null &&
+      (!workspaceIds.has(key.slice(PLACEMENT_PREFIX.length)) || !winners.get(SECTION_PREFIX + winner.value)?.value);
+    if (pending) continue;
+    if (winner.value === null) local.delete(key);
+    else local.set(key, winner.value);
+    observed[key] = winner;
+  }
+
+  const merged = applyEntries(catalog, local, workspaceIds);
+  const unchanged = signature([...catalogEntries(merged)].sort()) === signature([...catalogEntries(catalog)].sort());
+  return { catalog: unchanged ? catalog : merged, organization: { observed, owned } };
+}
