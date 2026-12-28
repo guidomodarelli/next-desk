@@ -75,7 +75,7 @@ Para publicar una actualización de [Next Desk](https://chromewebstore.google.co
 - **Comprobar el acceso.** En GitHub Actions, ejecutá el flujo manualmente sobre `main`. Prepara el mismo ZIP y consulta la versión pública con un token de solo lectura.
 - **Reintentar.** Consultá primero [el panel de Chrome](https://chrome.google.com/webstore/devconsole/). Si otra versión está en revisión, esperá a que termine y reejecutá el trabajo fallido del push original. El flujo conserva el paquete siete días y omite versiones publicadas o ya en revisión. Si Google recibió el ZIP y falló el envío, comprobá el borrador y las advertencias antes de continuar desde el panel.
 - **Permisos.** Solo el trabajo de la tienda solicita una identidad temporal de Google mediante OIDC. El proveedor restringe el acceso al repositorio, su propietario, `main`, el archivo `.github/workflows/verify-ui.yml` y los eventos de push o ejecución manual. Si movés el flujo, actualizá también esa condición en Google Cloud. La cuenta de servicio tiene acceso a todas las fichas del publicador.
-- **Configuración.** Las variables de Actions son `CWS_WORKLOAD_IDENTITY_PROVIDER`, `CWS_SERVICE_ACCOUNT`, `CWS_PUBLISHER_ID` y `CWS_EXTENSION_ID`. El ZIP público usa la plantilla sin el cliente local de Drive. El flujo excluye `.env.local` y los archivos sin versionar, salvo el manifiesto generado.
+- **Configuración.** Las variables de Actions son `CWS_WORKLOAD_IDENTITY_PROVIDER`, `CWS_SERVICE_ACCOUNT`, `CWS_PUBLISHER_ID` y `CWS_EXTENSION_ID`. El ZIP público usa la plantilla, con el cliente de Drive registrado para el ID de la tienda, y nunca el de `.env.local`. El flujo excluye `.env.local` y los archivos sin versionar, salvo el manifiesto generado.
 
 ## Referencias de la decisión
 

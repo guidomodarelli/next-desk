@@ -6,9 +6,10 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { test } from "node:test";
+import { DRIVE_SYNC_SCOPE } from "../extension/drive-sync/model.js";
 import { localClientId, writeManifest } from "../scripts/manifest.mjs";
 
-test("la configuración local activa y quita Drive sin acumular permisos", async (context) => {
+test("la configuración local reemplaza solo el cliente OAuth de la tienda", async (context) => {
   const root = await mkdtemp(resolve(tmpdir(), "next-desk-manifest-"));
   context.after(() => rm(root, { recursive: true, force: true }));
   const settings = resolve(root, ".env.local");
@@ -19,19 +20,17 @@ test("la configuración local activa y quita Drive sin acumular permisos", async
   };
 
   const base = await build();
-  assert.equal(base.oauth2, undefined);
+  assert.match(base.oauth2.client_id, /\.apps\.googleusercontent\.com$/);
+  assert.deepEqual(base.oauth2.scopes, [DRIVE_SYNC_SCOPE]);
+  assert.ok(base.permissions.includes("identity"));
+  assert.ok(base.permissions.includes("alarms"));
+  // Un permiso de host nuevo desactivaría la extensión hasta que cada usuario lo acepte.
   assert.equal(base.host_permissions, undefined);
-  assert.equal(base.permissions.includes("identity"), false);
-  assert.equal(base.permissions.includes("alarms"), false);
+  assert.equal(base.key, undefined);
 
   await writeFile(settings, `NEXT_DESK_GOOGLE_CLIENT_ID="${clientId}"\nNEXT_DESK_EXTENSION_KEY=ignored\n`);
   const configured = await build();
-  assert.deepEqual(configured.oauth2, {
-    client_id: clientId, scopes: ["https://www.googleapis.com/auth/drive.appdata"],
-  });
-  assert.deepEqual(configured.host_permissions, ["https://www.googleapis.com/*"]);
-  assert.deepEqual(configured.permissions, [...base.permissions, "identity", "alarms"]);
-  assert.equal(configured.key, undefined);
+  assert.deepEqual(configured, { ...base, oauth2: { ...base.oauth2, client_id: clientId } });
   assert.deepEqual(await build(), configured);
 
   await writeFile(settings, "NEXT_DESK_GOOGLE_CLIENT_ID=invalid");

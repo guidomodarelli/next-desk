@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Next Desk",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Guardá tus pestañas por proyecto y abrí cada espacio en su propia ventana.",
   "minimum_chrome_version": "116",
   "incognito": "not_allowed",
@@ -10,7 +10,9 @@
     "tabs",
     "tabGroups",
     "sidePanel",
-    "contextMenus"
+    "contextMenus",
+    "identity",
+    "alarms"
   ],
   "background": {
     "service_worker": "worker.js",
@@ -37,5 +39,11 @@
       },
       "description": "Alternar entre espacios recientes"
     }
+  },
+  "oauth2": {
+    "client_id": "627801124095-utcnfomcr7ev84ugqs0emlmqsue0ucep.apps.googleusercontent.com",
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.appdata"
+    ]
   }
 }
