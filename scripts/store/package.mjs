@@ -21,8 +21,8 @@ export function checkBuild(root, before) {
   const previous = JSON.parse(execFileSync("git", ["show", `${before}:manifest.template.json`], { cwd: root }));
   const template = JSON.parse(readFileSync(join(root, "manifest.template.json")));
   const manifest = JSON.parse(readFileSync(join(root, "extension/manifest.json")));
-  if (!isDeepStrictEqual(template, manifest) || manifest.oauth2 || manifest.key) {
-    throw new Error("El manifiesto compilado debe coincidir con la plantilla pública sin cliente OAuth ni clave local.");
+  if (!isDeepStrictEqual(template, manifest) || manifest.key) {
+    throw new Error("El manifiesto compilado debe coincidir con la plantilla pública sin el cliente OAuth ni la clave de una instalación local.");
   }
   const difference = compareVersions(manifest.version, previous.version);
   if (difference < 0) throw new Error(`La versión de Next Desk no puede retroceder de ${previous.version} a ${manifest.version}.`);

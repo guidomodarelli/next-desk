@@ -4,6 +4,10 @@ Next Desk puede sincronizar los espacios de un mismo usuario entre instalaciones
 
 Antes de sincronizar enlaces de trabajo, usá el perfil y la cuenta laboral autorizados. La organización puede controlar tanto la instalación de la extensión como el acceso OAuth. La cuenta se verifica antes de cada sincronización. Para sincronizar con otra cuenta, usá un perfil de Chrome separado. [Controles de Google Workspace](https://support.google.com/accounts/answer/16668185) · [Opciones de distribución para empresas](https://developer.chrome.com/docs/webstore/cws-enterprise)
 
+## Usar la versión de Chrome Web Store
+
+La extensión de [Chrome Web Store](https://chromewebstore.google.com/detail/next-desk/oanjbcgkegjeppefnikbijciddgmfihb) ya incluye su cliente OAuth desde la 0.6.1. Hacé clic en el avatar y elegí **Conectar Google Drive**. Los pasos siguientes son para una instalación desde la carpeta `extension/`, que tiene otro ID y necesita un cliente propio.
+
 ## Crear el cliente OAuth
 
 1. En Google Cloud, elegí un proyecto y habilitá **Google Drive API**.
@@ -26,7 +30,7 @@ Ejecutá `pnpm build` o, si ya tenés el panel compilado, `node scripts/prepare-
 
 En `chrome://extensions`, recargá Next Desk desde la misma carpeta `extension/` para conservar el ID y los espacios locales. Hacé clic en el avatar del extremo superior derecho y elegí **Conectar Google Drive**. La extensión pide permiso, carga los espacios de ese equipo y busca las copias de otros equipos.
 
-Si antes usabas `NEXT_DESK_DRIVE_TARGET=pilot`, guardá tu ID en `.env.local` antes de actualizar el repositorio. El modo piloto sigue disponible para una prueba puntual y la siguiente compilación vuelve a usar la configuración local. Para volver al uso sin Drive, desconectá la cuenta, quitá la variable de `.env.local`, compilá y recargá la extensión.
+Si antes usabas `NEXT_DESK_DRIVE_TARGET=pilot`, guardá tu ID en `.env.local` antes de actualizar el repositorio. El modo piloto sigue disponible para una prueba puntual y la siguiente compilación vuelve a usar la configuración local. Para dejar de sincronizar, desconectá la cuenta desde el panel. Sin esa variable, la compilación usa el cliente de la tienda y Google rechaza la conexión desde una instalación con otro ID.
 
 ## Preparar la misma extensión para varios equipos
 

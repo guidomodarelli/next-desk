@@ -133,7 +133,7 @@ test("creates, tracks, moves, closes, imports and restores spaces in Chromium", 
     }
     assert.equal(await panel.getByRole("button", { name: "Copia de seguridad" }).count(), 0);
     const synchronization = panel.getByRole("button", { name: "Menú de usuario" });
-    const status = panel.getByText(/cargá una versión de Next Desk con un cliente OAuth configurado/);
+    const status = panel.getByRole("button", { name: "Conectar Google Drive", exact: true });
     const loadingDrive = panel.getByRole("status", { name: "Consultando Google Drive" });
     await synchronization.click();
     await status.waitFor();

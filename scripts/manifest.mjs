@@ -1,14 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
-import { DRIVE_SYNC_SCOPE } from "../extension/drive-sync/model.js";
 
 const PUBLIC_CLIENT_ID = /^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
 
 /**
  * Lee solo el cliente local para aislar la instalación de las variables de distribución.
  * @param {string} root Carpeta del proyecto.
- * @returns {Promise<string | undefined>} Cliente configurado o undefined para uso sin Drive.
+ * @returns {Promise<string | undefined>} Cliente configurado o undefined para usar el cliente de la tienda.
  */
 export async function localClientId(root) {
   try {
@@ -21,9 +20,9 @@ export async function localClientId(root) {
 }
 
 /**
- * Parte siempre de la plantilla para retirar también los permisos al desactivar Drive.
+ * Parte de la plantilla pública y reemplaza solo el cliente, que Google vincula al ID de cada instalación.
  * @param {string} target Carpeta donde Chrome busca el manifiesto.
- * @param {string} [clientId] Cliente OAuth de esa instalación.
+ * @param {string} [clientId] Cliente OAuth de esa instalación. Si se omite, queda el de Chrome Web Store.
  * @param {string} [key] Clave pública de la extensión distribuida.
  * @returns {Promise<void>}
  */
@@ -34,9 +33,7 @@ export async function writeManifest(target, clientId, key) {
     if (!PUBLIC_CLIENT_ID.test(clientId)) {
       throw new Error("Configurá NEXT_DESK_GOOGLE_CLIENT_ID con el ID público del cliente OAuth de Chrome Extension.");
     }
-    manifest.permissions = [...new Set([...manifest.permissions, "identity", "alarms"])];
-    manifest.host_permissions = ["https://www.googleapis.com/*"];
-    manifest.oauth2 = { client_id: clientId, scopes: [DRIVE_SYNC_SCOPE] };
+    manifest.oauth2.client_id = clientId;
   }
   if (key) manifest.key = key;
   await writeFile(resolve(target, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
