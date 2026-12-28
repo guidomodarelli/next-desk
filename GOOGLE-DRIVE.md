@@ -1,6 +1,6 @@
 # Sincronización con Google Drive
 
-Next Desk puede sincronizar los espacios de un mismo usuario entre instalaciones de Chrome. Se transmiten nombres, URLs completas, orden, grupos y pestañas fijadas. La extensión solo solicita el permiso `drive.appdata` para su propia carpeta privada. El equipo sigue guardando sus espacios localmente si Drive deja de responder.
+Next Desk puede sincronizar los espacios de un mismo usuario entre instalaciones de Chrome. Se transmiten nombres, URLs completas, orden, grupos y pestañas fijadas, junto con las secciones y los espacios de cada una. La extensión solo solicita el permiso `drive.appdata` para su propia carpeta privada. El equipo sigue guardando sus espacios localmente si Drive deja de responder.
 
 Antes de sincronizar enlaces de trabajo, usá el perfil y la cuenta laboral autorizados. La organización puede controlar tanto la instalación de la extensión como el acceso OAuth. La cuenta se verifica antes de cada sincronización. Para sincronizar con otra cuenta, usá un perfil de Chrome separado. [Controles de Google Workspace](https://support.google.com/accounts/answer/16668185) · [Opciones de distribución para empresas](https://developer.chrome.com/docs/webstore/cws-enterprise)
 
@@ -46,6 +46,7 @@ La carpeta resultante es `dist/next-desk-drive/`. Podés cargarla descomprimida 
 ## Qué pasa al sincronizar
 
 - Cada instalación escribe un archivo propio en la carpeta privada de Next Desk en Drive. Los cambios simultáneos en un espacio conservan una copia con el sufijo «(conflicto)».
+- Las secciones, su orden y la ubicación de cada espacio se sincronizan desde la 0.6.2. Actualizá Next Desk en todos los equipos. Si dos cambian lo mismo a la vez, ambos conservan una de las dos versiones. El plegado y el orden de los espacios dentro de cada sección quedan en cada instalación.
 - Un cambio remoto espera si la ventana de ese espacio está abierta en este equipo. Las pestañas activas y los formularios siguen en su ventana.
 - Al crear, renombrar o eliminar un espacio, o al abrir, cerrar, mover, reordenar o cambiar la URL de una pestaña, Next Desk sincroniza después de una pausa breve. El intervalo de unos dos minutos detecta cambios de otros equipos y vuelve a intentar cuando la conexión falla. También podés usar **Sincronizar ahora**.
 - **Desconectar** detiene las escrituras y conserva tanto los espacios locales como los datos en Drive. La exportación JSON sigue disponible para un respaldo fuera de esta cuenta.

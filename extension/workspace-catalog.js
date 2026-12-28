@@ -14,6 +14,9 @@ export const CATALOG_ACTION = Object.freeze({
   ASSIGN: "assign", MOVE_WORKSPACE: "move-workspace", ORDER: "order",
 });
 
+/** Preferencias de vista que no se envían a otros equipos. */
+export const LOCAL_CATALOG_ACTIONS = new Set([CATALOG_ACTION.SET_EXPANDED, CATALOG_ACTION.SORT, CATALOG_ACTION.ORDER]);
+
 /** General participa del orden sin convertirla en una sección editable o eliminable. */
 export function orderedSections(sections, generalIndex = 0) {
   const ordered = [...sections];

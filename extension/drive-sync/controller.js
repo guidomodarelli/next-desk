@@ -1,10 +1,12 @@
 import { accessToken } from "./authorization.js";
+import { WORKSPACE_CATALOG_KEY, emptyCatalog } from "../workspace-catalog.js";
 import { STORAGE_KEY, WorkspaceError } from "../workspace-model.js";
 import { DriveRequestError, isExpiredToken, openGoogleDrive } from "./client.js";
 import { createLocalChangeSchedule } from "./local-changes.js";
 import {
   DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState, reconcileWorkspaces,
 } from "./model.js";
+import { reconcileOrganization } from "./organization.js";
 
 const SYNC_ALARM = "sync-google-drive";
 const SYNC_INTERVAL_MINUTES = 2;
@@ -124,14 +126,21 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
     const reconciled = await transact(async () => {
       localChanges.snapshotTaken();
       const state = await getState();
-      const { [STORAGE_KEY]: workspaces = [] } = await chrome.storage.local.get(STORAGE_KEY);
+      const { [STORAGE_KEY]: workspaces = [], [WORKSPACE_CATALOG_KEY]: catalog = emptyCatalog() } =
+        await chrome.storage.local.get([STORAGE_KEY, WORKSPACE_CATALOG_KEY]);
       const openIds = await getOpenWorkspaceIds();
       const { workspaces: merged, observed, owned, deferredCount, conflictCount } =
         await reconcileWorkspaces(state, workspaces, documents, openIds);
-      const updated = { ...state, account, observed, owned, deferredCount };
+      const { catalog: organized, organization } =
+        reconcileOrganization(state, catalog, documents, new Set(merged.map(({ id }) => id)));
+      const updated = { ...state, account, observed, owned, organization, deferredCount };
       const changed = JSON.stringify(merged) !== JSON.stringify(workspaces);
       try {
-        await chrome.storage.local.set({ ...(changed && { [STORAGE_KEY]: merged }), [DRIVE_SYNC_STATE]: updated });
+        await chrome.storage.local.set({
+          ...(changed && { [STORAGE_KEY]: merged }),
+          ...(organized !== catalog && { [WORKSPACE_CATALOG_KEY]: organized }),
+          [DRIVE_SYNC_STATE]: updated,
+        });
       } catch (error) {
         if (error instanceof Error && /QUOTA_BYTES/i.test(error.message)) {
           throw new WorkspaceError("Los datos sincronizados superan el almacenamiento local de Next Desk.");
@@ -143,8 +152,11 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
 
     let state = reconciled.state;
     const records = Object.values(state.owned);
-    const json = JSON.stringify({ version: SYNC_FORMAT_VERSION, actor: state.actor, records });
-    if (records.length && published?.json !== json) {
+    const organization = Object.values(state.organization.owned);
+    const json = JSON.stringify({
+      version: SYNC_FORMAT_VERSION, actor: state.actor, records, ...(organization.length && { organization }),
+    });
+    if ((records.length || organization.length) && published?.json !== json) {
       const fileId = (removed ? null : ownId ?? state.fileId) ?? await drive.allocateFileId();
       const exists = Boolean(published);
       state = { ...state, fileId, fileCreated: exists };
