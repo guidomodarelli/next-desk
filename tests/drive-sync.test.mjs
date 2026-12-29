@@ -284,3 +284,26 @@ test("rechaza una organización remota con secciones reservadas, nombres vacíos
     [record("section:clients", "A"), record("section:clients", "B")],
   ]) assert.throws(() => read(...invalid), /Invalid Next Desk organization/);
 });
+
+test("un orden remoto espera a sus secciones y no se reemplaza mientras falta el archivo de un equipo", () => {
+  const sections = [{ id: "clients", name: "Clientes" }, { id: "personal", name: "Personal" }];
+  const first = organizer("first", { sections: [sections[0]] });
+  const second = organizer("second");
+  const third = organizer("third");
+  first.sync([]);
+  second.sync([first]);
+  // El segundo equipo agrega una sección y reordena, pero la primera sigue solo en el archivo del otro.
+  second.catalog = { ...second.catalog, sections: [sections[1], sections[0]], generalIndex: 2 };
+  second.sync([first]);
+
+  third.sync([second]);
+  third.sync([second]);
+  assert.deepEqual(third.catalog.sections, [sections[1]]);
+  assert.deepEqual(third.publish().organization, []);
+
+  third.sync([first, second]);
+  second.sync([first, third]);
+  assert.deepEqual(shared(third.catalog), shared(second.catalog));
+  assert.deepEqual(third.catalog.sections, [sections[1], sections[0]]);
+  assert.equal(third.catalog.generalIndex, 2);
+});

@@ -130,7 +130,11 @@ export function reconcileOrganization(state, catalog, remoteDocuments, workspace
     const winner = liveHeads(heads)[0]?.[1] ?? heads.values().next().value;
     return [key, { value: winner.value, clock: mergeClocks(records.map((record) => record.clock)) }];
   }));
+  // Una sección ausente puede estar en un archivo que todavía no llegó. Una eliminada sí tiene revisión.
+  const orderPending = (winners.get(ORDER_KEY)?.value ?? [])
+    .some((id) => id !== GENERAL_SECTION && !winners.has(SECTION_PREFIX + id));
   for (const [key, winner] of winners) {
+    if (key === ORDER_KEY && orderPending) continue;
     // Espera al espacio o a la sección que falta. Registrarla ahora la publicaría como quitada.
     const pending = key.startsWith(PLACEMENT_PREFIX) && winner.value !== null &&
       (!workspaceIds.has(key.slice(PLACEMENT_PREFIX.length)) || !winners.get(SECTION_PREFIX + winner.value)?.value);
@@ -141,6 +145,12 @@ export function reconcileOrganization(state, catalog, remoteDocuments, workspace
   }
 
   const merged = applyEntries(catalog, local, workspaceIds);
+  if (orderPending) {
+    // El orden provisorio no es una elección local: conserva el reloj anterior para no competir con el remoto.
+    observed[ORDER_KEY] = {
+      value: catalogEntries(merged).get(ORDER_KEY) ?? null, clock: observed[ORDER_KEY]?.clock ?? {},
+    };
+  }
   const unchanged = signature([...catalogEntries(merged)].sort()) === signature([...catalogEntries(catalog)].sort());
   return { catalog: unchanged ? catalog : merged, organization: { observed, owned } };
 }
