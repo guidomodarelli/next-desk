@@ -1,0 +1,98 @@
+{
+  "baseline": {
+    "analyzer": "file-level/1",
+    "branch": "feature/mover-pestanas-seleccionadas",
+    "commit": "f6578a11677f674474012b12fa8feb5786e7e364",
+    "fingerprint": "sha256:76a47675f4d55e326e2a8dac5e803449477a612d91245b37795f04ee16c7dcd2",
+    "uncommittedFiles": [
+      "extension/move-menu.js",
+      "extension/worker.js",
+      "src/panel.tsx",
+      "src/use-selected-tabs.ts"
+    ],
+    "fileCount": 69,
+    "inputCount": 80
+  },
+  "evidence": [
+    {
+      "command": "mise x pnpm@10.32.1 -- pnpm test",
+      "durationMs": 38200,
+      "exitCode": 0,
+      "kind": "test",
+      "outcome": "pass",
+      "outputSha256": "207b9b989965a3dd6dba3581cf023694a094c1f9c739b238ce47e64d30364d78",
+      "recordedAt": "2026-12-29T02:42:35.950Z",
+      "source": "witnessed",
+      "summary": "exit code 0"
+    },
+    {
+      "kind": "review",
+      "outcome": "pass",
+      "recordedAt": "2026-12-29T02:42:36.029Z",
+      "source": "attested",
+      "summary": "Traslado múltiple: cantidad en el menú, el selector y el aviso; parcial, error y decisión pendiente llegan al panel"
+    }
+  ],
+  "limitations": [
+    "Solo se revisó el traslado de pestañas; el menú nativo de Chrome se probó con su evento, sin verlo en pantalla"
+  ],
+  "mode": "incremental",
+  "pendingChecks": [
+    "Revisar los cambios previos de sincronización con Drive y selección múltiple"
+  ],
+  "recordedAt": "2026-12-29T02:42:36.133Z",
+  "result": "partial",
+  "runId": "20261229T024146Z-7c2826",
+  "scope": {
+    "decision": "incremental",
+    "reasons": [
+      "previous run was partial"
+    ],
+    "relevantChangesAtBegin": [
+      {
+        "change": "added",
+        "key": "extension/move-menu.js#*",
+        "reason": "new visible or interactive code"
+      },
+      {
+        "change": "modified",
+        "key": "extension/worker.js#*",
+        "reason": "visible or interactive code changed"
+      },
+      {
+        "change": "modified",
+        "key": "src/panel.tsx#*",
+        "reason": "visible or interactive code changed"
+      },
+      {
+        "change": "added",
+        "key": "src/use-selected-tabs.ts#*",
+        "reason": "new visible or interactive code"
+      }
+    ],
+    "suggestedScope": [
+      "pending from the previous run: Revisar los cambios previos de sincronización con Drive y selección múltiple",
+      "extension/move-menu.js (whole file) — behavior of this code in every state of the unit that uses it",
+      "extension/worker.js (whole file) — behavior of this code in every state of the unit that uses it",
+      "src/panel.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+      "src/use-selected-tabs.ts (whole file) — behavior of this code in every state of the unit that uses it"
+    ]
+  },
+  "skill": {
+    "definitionFiles": {
+      "SKILL.md": "07b2bb2d11c753b5",
+      "references/feedback-channels.md": "aa0394882f505308",
+      "references/flow-catalog.md": "404b43c7dafd5dbf",
+      "references/sources.md": "1508d07e1a7625da",
+      "references/state-matrix.md": "6fc7a7e6c359c710",
+      "references/system-status.md": "00e82fb3ffea38c2",
+      "references/validation-feedback.md": "3e4fb5d227cacfbd"
+    },
+    "definitionHash": "sha256:de5c0a4de6df244d0d8b5ab6b23bf06227dee8ec1672de6f4ac5cbbff663a798",
+    "name": "ui-ux-flow-patterns",
+    "version": "1.7.1"
+  },
+  "schemaVersion": 1,
+  "startedAt": "2026-12-29T02:41:46.696Z",
+  "unitId": "panel.workspace-sections"
+}

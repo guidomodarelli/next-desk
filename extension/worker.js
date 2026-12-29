@@ -2,11 +2,12 @@ import {
   CATALOG_ACTION, LOCAL_CATALOG_ACTIONS, WORKSPACE_CATALOG_KEY, catalogAfterWorkspaceChange, catalogForCreation, emptyCatalog, updateCatalog,
 } from "./workspace-catalog.js";
 import {
-  BACKUP_FILE_LIMIT, BACKUP_VERSION, BINDINGS_KEY, MESSAGE, MOVE_REQUEST_KEY, NEW_TAB,
+  BACKUP_FILE_LIMIT, BACKUP_VERSION, BINDINGS_KEY, MESSAGE, NEW_TAB,
   RECENT_WORKSPACES_KEY, STORAGE_KEY, SWITCH_RECENT_COMMAND,
   WorkspaceError, captureSnapshot, readBackup, restorableUrl, signature, workspaceName,
 } from "./workspace-model.js";
 import { installDriveSync } from "./drive-sync/controller.js";
+import { installMoveMenu, takeMoveRequest } from "./move-menu.js";
 import { findRestoredWindows, keepWindow, markAutomaticWindow, matchingWindows, preferLateWindow, restoredBindings } from "./workspace-recovery.js";
 import { forgetWindow, previousWorkspaceIds, recoverReloadedWindows, rememberWindow, restoreEmptyLabel } from "./workspace-reload.js";
 import { mergeWorkspaceWindows, planWindowMerge } from "./workspace-merge.js";
@@ -19,8 +20,6 @@ const DRAG_RETRY_DELAYS = [100, 300, 600, 1000, 2000, 4000];
 const RECENT_LIMIT = 2;
 const DEFAULT_WORKSPACE_NUMBER_KEY = "defaultWorkspaceNumber";
 const DEFAULT_WORKSPACE_NAME = /^Espacio ([1-9]\d*)$/i;
-const MOVE_MENU_ID = "move-tab-to-next-desk";
-const PAGE_MENU_CONTEXT = "page";
 const EMPTY_SNAPSHOT = { tabs: [], groups: [], activeIndex: 0 };
 const closingWindows = new Set();
 const removingWorkspaces = new Set();
@@ -284,50 +283,82 @@ async function createWorkspace(message, workspaces, bindings) {
   return { id: workspace.id };
 }
 
-async function getMovableTab(windowId, tabId) {
+function countTabs(count) {
+  return count === 1 ? "1 pestaña" : `${count} pestañas`;
+}
+
+/**
+ * Reúne las pestañas web pedidas, en el orden de la ventana.
+ * Sin `tabIds` usa la selección de Chrome, que siempre incluye la pestaña activa.
+ */
+async function getMovableTabs(windowId, tabIds) {
   const window = await getNormalWindow(windowId);
   if (!window) throw new WorkspaceError("Abrí el panel desde una ventana normal de Chrome.");
 
-  const tabs = await chrome.tabs.query({ windowId });
-  const tab = tabId === undefined
-    ? tabs.find((entry) => entry.active)
-    : tabs.find((entry) => entry.id === tabId);
-  const url = restorableUrl(tab?.pendingUrl || tab?.url);
-  if (!url || url === NEW_TAB) {
+  const windowTabs = await chrome.tabs.query({ windowId });
+  const requested = windowTabs.filter((tab) => tabIds ? tabIds.includes(tab.id) : tab.highlighted);
+  const tabs = requested.filter((tab) => {
+    const url = restorableUrl(tab.pendingUrl || tab.url);
+    return url && url !== NEW_TAB;
+  });
+  if (!tabs.length) {
     throw new WorkspaceError("Elegí una pestaña web que siga abierta en esta ventana.");
   }
 
-  return { tab, tabCount: tabs.length };
+  return { tabs, requestedCount: tabIds?.length ?? requested.length, emptiesWindow: tabs.length === windowTabs.length };
 }
 
-async function moveTabToWorkspace({ windowId: sourceWindowId, tabId, openCopy }, workspace) {
-  const { tab, tabCount } = await getMovableTab(sourceWindowId, tabId);
+/** Traslada en orden y se detiene en la primera pestaña que Chrome no puede mover. */
+async function moveLiveTabs(tabs, windowId) {
+  const result = { moved: 0 };
+  for (const tab of tabs) {
+    try {
+      result.warning = await moveLiveTab(tab, windowId) ?? result.warning;
+    } catch (error) {
+      console.error("No se pudo mover una pestaña", { tabId: tab.id, windowId, error });
+      result.interrupted = true;
+      break;
+    }
+    result.moved += 1;
+  }
+  return result;
+}
+
+async function moveTabsToWorkspace({ windowId: sourceWindowId, tabIds, openCopy }, workspace) {
+  const { tabs, requestedCount, emptiesWindow } = await getMovableTabs(sourceWindowId, tabIds);
   const destination = await openWorkspace(workspace, { focused: false, openCopy, ignoredWindowId: sourceWindowId });
-  if (destination.recovery) return { recovery: { ...destination.recovery, tabId: tab.id } };
-  if (destination.windowId === sourceWindowId) throw new WorkspaceError("La pestaña ya está en ese espacio.");
+  if (destination.recovery) return { recovery: { ...destination.recovery, tabIds: tabs.map((tab) => tab.id) } };
+  if (destination.windowId === sourceWindowId) {
+    throw new WorkspaceError(tabs.length === 1 ? "La pestaña ya está en ese espacio." : "Las pestañas ya están en ese espacio.");
+  }
 
   let placeholder;
-  if (tabCount === 1) {
+  if (emptiesWindow) {
     placeholder = await chrome.tabs.create({ windowId: sourceWindowId, active: false });
   }
 
-  let warning = destination.warning;
-  try {
-    warning = await moveLiveTab(tab, destination.windowId) ?? warning;
-  } catch {
-    if (placeholder) {
-      const current = await chrome.tabs.get(placeholder.id).catch(() => null);
-      if (current && (current.pendingUrl || current.url) === NEW_TAB) await chrome.tabs.remove(current.id).catch(() => {});
-    }
+  const { moved, interrupted, warning: moveWarning } = await moveLiveTabs(tabs, destination.windowId);
+  if (interrupted && placeholder) {
+    const current = await chrome.tabs.get(placeholder.id).catch(() => null);
+    if (current && (current.pendingUrl || current.url) === NEW_TAB) await chrome.tabs.remove(current.id).catch(() => {});
+  }
+  if (!moved) {
     throw new WorkspaceError("Chrome no pudo mover la pestaña. Revisá la ventana de destino y volvé a intentar.");
+  }
+
+  let warning = moveWarning ?? destination.warning;
+  if (interrupted) {
+    warning = `Se movieron ${moved} de ${countTabs(tabs.length)}. Las demás siguen en esta ventana.`;
+  } else if (moved < requestedCount) {
+    warning = `Se movieron ${moved} de ${countTabs(requestedCount)}. Las demás no son páginas web o ya no están en esta ventana.`;
   }
   try {
     await persistWindow(destination.windowId);
     await persistWindow(sourceWindowId);
   } catch {
-    return { warning: "La pestaña se movió. La próxima modificación de cada ventana volverá a intentar guardar el espacio." };
+    return { moved, warning: `${moved === 1 ? "La pestaña se movió" : `Se movieron ${moved} pestañas`}. La próxima modificación de cada ventana volverá a intentar guardar el espacio.` };
   }
-  return { windowId: destination.windowId, warning };
+  return { windowId: destination.windowId, moved, warning };
 }
 
 async function linkWindow(workspace, windowId, workspaces, bindings, { focused = true } = {}) {
@@ -382,27 +413,6 @@ async function switchRecentWorkspace(tabWindowId) {
       await recordRecentWorkspace(target.id);
     }
   }
-}
-
-function moveRequestKey(windowId) {
-  return `${MOVE_REQUEST_KEY}:${windowId}`;
-}
-
-async function takeMoveRequest(windowId) {
-  const key = moveRequestKey(windowId);
-  const request = (await chrome.storage.session.get(key))[key];
-  if (request) await chrome.storage.session.remove(key);
-  return request ?? null;
-}
-
-function handleMoveContextClick(info, tab) {
-  if (info.menuItemId !== MOVE_MENU_ID || tab?.id === undefined || tab.incognito) return;
-
-  // Invoke the side-panel API in the click handler to retain Chrome's user gesture.
-  const opened = chrome.sidePanel.open({ windowId: tab.windowId });
-  void opened.then(() => enqueue(async () => {
-    await chrome.storage.session.set({ [moveRequestKey(tab.windowId)]: { tabId: tab.id } });
-  })).catch(() => console.error("Workspace move picker could not open", { windowId: tab.windowId }));
 }
 
 function assertWorkspaceAvailable(id) {
@@ -618,19 +628,19 @@ async function dispatch(message) {
     case MESSAGE.LINK:
       return linkWindow(workspace, message.windowId, workspaces, bindings);
     case MESSAGE.RECOVER: {
-      const sourceWindowId = message.tabId === undefined ? undefined : message.windowId;
-      if (sourceWindowId !== undefined) await getMovableTab(sourceWindowId, message.tabId);
+      const sourceWindowId = message.tabIds === undefined ? undefined : message.windowId;
+      if (sourceWindowId !== undefined) await getMovableTabs(sourceWindowId, message.tabIds);
       const matches = await findRestoredWindows(workspace, bindings, sourceWindowId);
       if (matches.length !== 1 || matches[0].id !== message.recoveryWindowId) {
         throw new WorkspaceError("La ventana cambió. Volvé a elegir el espacio para comprobar la coincidencia.");
       }
-      await linkWindow(workspace, matches[0].id, workspaces, bindings, { focused: message.tabId === undefined });
-      if (message.tabId === undefined) return {};
+      await linkWindow(workspace, matches[0].id, workspaces, bindings, { focused: message.tabIds === undefined });
+      if (message.tabIds === undefined) return {};
       try {
-        return await moveTabToWorkspace(message, workspace);
+        return await moveTabsToWorkspace(message, workspace);
       } catch (error) {
         if (!(error instanceof WorkspaceError)) console.error("Move failed after workspace recovery", { workspaceId: workspace.id });
-        return { warning: "La ventana quedó vinculada. Volvé a elegir la pestaña y el destino para completar el traslado." };
+        return { warning: "La ventana quedó vinculada. Volvé a elegir las pestañas y el destino para completar el traslado." };
       }
     }
     case MESSAGE.RENAME:
@@ -638,7 +648,7 @@ async function dispatch(message) {
       await saveLocalWorkspaces(workspaces);
       return {};
     case MESSAGE.MOVE:
-      return moveTabToWorkspace({ ...message, openCopy: message.openCopy === true }, workspace);
+      return moveTabsToWorkspace({ ...message, openCopy: message.openCopy === true }, workspace);
     default:
       throw new WorkspaceError("La acción no está disponible.");
   }
@@ -735,20 +745,16 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   track(() => restoreWindowBindings({ reload: reason === "update" }));
   // Chrome también comunica una instalación al arrancar con --load-extension.
   scheduleStartupRecovery(reason === "install");
-  const tabContext = chrome.contextMenus.ContextType?.TAB;
-  chrome.contextMenus.create({
-    id: MOVE_MENU_ID,
-    title: "Mover a Next Desk…",
-    contexts: tabContext ? [tabContext, PAGE_MENU_CONTEXT] : [PAGE_MENU_CONTEXT],
-  }, () => {
-    if (chrome.runtime.lastError) console.error("Workspace context menu could not be configured");
-  });
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {
     console.error("Workspace panel was not configured for the toolbar button");
   });
 });
 
-chrome.contextMenus.onClicked.addListener(handleMoveContextClick);
+installMoveMenu({
+  enqueue,
+  moveTabs: (request) => dispatch({ ...request, type: MESSAGE.MOVE }),
+  getWindowId: async (id) => (await getBindings())[id],
+});
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === SWITCH_RECENT_COMMAND) track(() => switchRecentWorkspace(tab?.windowId), tab?.windowId);
 });
@@ -840,7 +846,7 @@ chrome.windows.onRemoved.addListener((windowId) => {
   track(async () => {
     try {
       await releaseWindow(windowId);
-      await chrome.storage.session.remove(moveRequestKey(windowId));
+      await takeMoveRequest(windowId);
     } finally {
       closingWindows.delete(windowId);
     }

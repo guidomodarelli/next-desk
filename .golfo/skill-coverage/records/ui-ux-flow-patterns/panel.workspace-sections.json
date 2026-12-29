@@ -2,12 +2,12 @@
   "latest": {
     "baseline": {
       "analyzer": "file-level/1",
-      "branch": "feature/indicador-estado-espacio",
-      "commit": "763118a2885131b59fcdf7a573573c08e7c3c61f",
+      "branch": "feature/mover-pestanas-seleccionadas",
+      "commit": "f6578a11677f674474012b12fa8feb5786e7e364",
       "files": {
         "src/workspace-browser.tsx": "e5ed9c61157d885c",
-        "src/panel.tsx": "287493f7c11afa5a",
-        "extension/worker.js": "1a0c9064a4db813a",
+        "src/panel.tsx": "c60cffb98f4eca0d",
+        "extension/worker.js": "b7d89247f35164fd",
         "extension/workspace-catalog.js": "fb2cd68ff4e4c037",
         "src/reui/accordion/accordion.tsx": "f13e96e908a286c1",
         "src/reui/button/button.tsx": "3762d12acbdf25c9",
@@ -34,9 +34,11 @@
         "src/drive-sync-controls.tsx": "43f08995c15cf105",
         "src/workspace-details.tsx": "d44ec01e1323e4a2",
         "src/workspace-status.tsx": "cb0c91ed95d5361f",
+        "src/use-selected-tabs.ts": "8feef61b63eef0b0",
         "src/reui/theme.css": "edfd634d3c892093",
         "src/panel.css": "5180d13d276f5c4f",
         "extension/drive-sync/controller.js": "896e22cf0f65a3c0",
+        "extension/move-menu.js": "f935295f6bd612d4",
         "extension/workspace-recovery.js": "55c8519adfd97293",
         "extension/workspace-reload.js": "877c0e1e0ce2ff6b",
         "extension/workspace-merge.js": "d6eb82c062760e92",
@@ -73,14 +75,14 @@
         "extension/drive-sync/organization.js": "fc1ed18c606bff24",
         "extension/drive-sync/revisions.js": "2bf64caa604ea5aa"
       },
-      "fingerprint": "sha256:98eb647b482b089b86a026e9758fc4b5550c98a2d64c473922589c0fd3d1a0f9",
+      "fingerprint": "sha256:76a47675f4d55e326e2a8dac5e803449477a612d91245b37795f04ee16c7dcd2",
       "inputs": {
         "src/workspace-browser.tsx#*": "e5ed9c61157d885c",
         "pkg:react": "f4529719455f2af2",
         "pkg:lucide-react": "8a8fa59d685b83f3",
-        "src/panel.tsx#*": "287493f7c11afa5a",
+        "src/panel.tsx#*": "c60cffb98f4eca0d",
         "pkg:react-dom": "66ded9db8574c039",
-        "extension/worker.js#*": "1a0c9064a4db813a",
+        "extension/worker.js#*": "b7d89247f35164fd",
         "extension/workspace-catalog.js#*": "fb2cd68ff4e4c037",
         "src/reui/accordion/accordion.tsx#*": "f13e96e908a286c1",
         "pkg:@radix-ui/react-accordion": "345d5f346a535cae",
@@ -114,9 +116,11 @@
         "src/drive-sync-controls.tsx#*": "43f08995c15cf105",
         "src/workspace-details.tsx#*": "d44ec01e1323e4a2",
         "src/workspace-status.tsx#*": "cb0c91ed95d5361f",
+        "src/use-selected-tabs.ts#*": "8feef61b63eef0b0",
         "src/reui/theme.css#*": "edfd634d3c892093",
         "src/panel.css#*": "5180d13d276f5c4f",
         "extension/drive-sync/controller.js#*": "896e22cf0f65a3c0",
+        "extension/move-menu.js#*": "f935295f6bd612d4",
         "extension/workspace-recovery.js#*": "55c8519adfd97293",
         "extension/workspace-reload.js#*": "877c0e1e0ce2ff6b",
         "extension/workspace-merge.js#*": "d6eb82c062760e92",
@@ -155,90 +159,51 @@
         "extension/drive-sync/revisions.js#*": "2bf64caa604ea5aa"
       },
       "uncommittedFiles": [
-        "src/panel.css",
+        "extension/move-menu.js",
+        "extension/worker.js",
         "src/panel.tsx",
-        "src/workspace-selection.tsx",
-        "src/workspace-status.tsx"
+        "src/use-selected-tabs.ts"
       ]
     },
     "evidence": [
       {
         "command": "mise x pnpm@10.32.1 -- pnpm test",
-        "durationMs": 35210,
+        "durationMs": 38200,
         "exitCode": 0,
         "kind": "test",
         "outcome": "pass",
-        "outputSha256": "0c217673f85177fda7fefaf053d37819cfcebfbfa41f2997027d33dab0e8ea93",
-        "recordedAt": "2026-12-29T02:20:17.780Z",
+        "outputSha256": "207b9b989965a3dd6dba3581cf023694a094c1f9c739b238ce47e64d30364d78",
+        "recordedAt": "2026-12-29T02:42:35.950Z",
         "source": "witnessed",
         "summary": "exit code 0"
       },
       {
-        "kind": "browser",
-        "outcome": "pass",
-        "recordedAt": "2026-12-29T02:20:30.237Z",
-        "source": "attested",
-        "summary": "Indicador de estado a 320 px en claro, oscuro y modo de selección: actual, abierto y guardado",
-        "tool": "Playwright Chromium headless"
-      },
-      {
         "kind": "review",
         "outcome": "pass",
-        "recordedAt": "2026-12-29T02:20:30.305Z",
+        "recordedAt": "2026-12-29T02:42:36.029Z",
         "source": "attested",
-        "summary": "Checklist liviano del indicador: nombre accesible conservado, distinción por forma además de color, ayuda con title"
+        "summary": "Traslado múltiple: cantidad en el menú, el selector y el aviso; parcial, error y decisión pendiente llegan al panel"
       }
     ],
     "limitations": [
-      "Solo se revisó el indicador de estado; sin lector de pantalla"
+      "Solo se revisó el traslado de pestañas; el menú nativo de Chrome se probó con su evento, sin verlo en pantalla"
     ],
     "mode": "incremental",
     "pendingChecks": [
       "Revisar los cambios previos de sincronización con Drive y selección múltiple"
     ],
-    "recordedAt": "2026-12-29T02:20:30.398Z",
+    "recordedAt": "2026-12-29T02:42:36.133Z",
     "result": "partial",
-    "runId": "20261229T021935Z-389976",
+    "runId": "20261229T024146Z-7c2826",
     "scope": {
       "decision": "incremental",
       "reasons": [
-        "skill definition changed (1.7.0 → 1.7.1): SKILL.md",
-        "42 relevant change(s) since the verified run"
+        "previous run was partial"
       ],
       "relevantChangesAtBegin": [
         {
           "change": "added",
-          "key": "extension/drive-sync/authorization.js#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "modified",
-          "key": "extension/drive-sync/client.js#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "extension/drive-sync/controller.js#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "extension/drive-sync/model.js#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "added",
-          "key": "extension/drive-sync/organization.js#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "extension/drive-sync/retention.js#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "extension/drive-sync/revisions.js#*",
+          "key": "extension/move-menu.js#*",
           "reason": "new visible or interactive code"
         },
         {
@@ -248,219 +213,21 @@
         },
         {
           "change": "modified",
-          "key": "extension/workspace-catalog.js#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "added",
-          "key": "extension/workspace-merge.js#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "modified",
-          "key": "extension/workspace-model.js#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "extension/workspace-recovery.js#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "added",
-          "key": "extension/workspace-reload.js#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "modified",
-          "key": "extension/workspace-tab.js#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "added",
-          "key": "pkg:@radix-ui/react-checkbox",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "pkg:@radix-ui/react-popover",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "modified",
-          "key": "src/drive-sync-controls.tsx#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "added",
-          "key": "src/fold.ts#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "modified",
-          "key": "src/panel.css#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
           "key": "src/panel.tsx#*",
           "reason": "visible or interactive code changed"
         },
         {
           "change": "added",
-          "key": "src/reui/avatar/avatar.module.css#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/avatar/avatar.tsx#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "removed",
-          "key": "src/reui/badge/badge.module.css#*",
-          "reason": "code no longer reached by the unit: check that no state lost its feedback"
-        },
-        {
-          "change": "removed",
-          "key": "src/reui/badge/badge.tsx#*",
-          "reason": "code no longer reached by the unit: check that no state lost its feedback"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/cascader/cascader.tsx#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/checkbox/checkbox.module.css#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/checkbox/checkbox.tsx#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "modified",
-          "key": "src/reui/dropdown-menu/dropdown-menu.module.css#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "src/reui/dropdown-menu/dropdown-menu.tsx#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/kbd/kbd.module.css#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/kbd/kbd.tsx#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/popover/popover.module.css#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "src/reui/popover/popover.tsx#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "modified",
-          "key": "src/reui/tooltip/tooltip.module.css#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "src/reui/tooltip/tooltip.tsx#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "src/use-workspaces.ts#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "src/workspace-browser.tsx#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "src/workspace-details.tsx#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "src/workspace-drag.tsx#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "modified",
-          "key": "src/workspace-search.ts#*",
-          "reason": "visible or interactive code changed"
-        },
-        {
-          "change": "added",
-          "key": "src/workspace-selection.tsx#*",
-          "reason": "new visible or interactive code"
-        },
-        {
-          "change": "added",
-          "key": "src/workspace-status.tsx#*",
+          "key": "src/use-selected-tabs.ts#*",
           "reason": "new visible or interactive code"
         }
       ],
       "suggestedScope": [
-        "re-check the unit against the rules changed in ui-ux-flow-patterns/SKILL.md",
-        "extension/drive-sync/authorization.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/drive-sync/client.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/drive-sync/controller.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/drive-sync/model.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/drive-sync/organization.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/drive-sync/retention.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/drive-sync/revisions.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "pending from the previous run: Revisar los cambios previos de sincronización con Drive y selección múltiple",
+        "extension/move-menu.js (whole file) — behavior of this code in every state of the unit that uses it",
         "extension/worker.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/workspace-catalog.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/workspace-merge.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/workspace-model.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/workspace-recovery.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/workspace-reload.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "extension/workspace-tab.js (whole file) — behavior of this code in every state of the unit that uses it",
-        "package @radix-ui/react-checkbox — components and hooks used from this package: states, feedback and accessibility after the upgrade",
-        "package @radix-ui/react-popover — components and hooks used from this package: states, feedback and accessibility after the upgrade",
-        "src/drive-sync-controls.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/fold.ts (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/panel.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
         "src/panel.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/avatar/avatar.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
-        "src/reui/avatar/avatar.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/badge/badge.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
-        "src/reui/badge/badge.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/cascader/cascader.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/checkbox/checkbox.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
-        "src/reui/checkbox/checkbox.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/dropdown-menu/dropdown-menu.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
-        "src/reui/dropdown-menu/dropdown-menu.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/kbd/kbd.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
-        "src/reui/kbd/kbd.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/popover/popover.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
-        "src/reui/popover/popover.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/reui/tooltip/tooltip.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
-        "src/reui/tooltip/tooltip.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/use-workspaces.ts (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/workspace-browser.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/workspace-details.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/workspace-drag.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/workspace-search.ts (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/workspace-selection.tsx (whole file) — behavior of this code in every state of the unit that uses it",
-        "src/workspace-status.tsx (whole file) — behavior of this code in every state of the unit that uses it"
+        "src/use-selected-tabs.ts (whole file) — behavior of this code in every state of the unit that uses it"
       ]
     },
     "skill": {
@@ -477,7 +244,7 @@
       "name": "ui-ux-flow-patterns",
       "version": "1.7.1"
     },
-    "report": "runs/20261229T021935Z-389976.json"
+    "report": "runs/20261229T024146Z-7c2826.json"
   },
   "schemaVersion": 1,
   "skill": "ui-ux-flow-patterns",

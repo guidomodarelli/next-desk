@@ -456,7 +456,7 @@ test("recupera el vínculo al reiniciar Chrome y repone el identificador traslad
       const [tab] = await chrome.tabs.query({ windowId: source.id });
       const list = (await chrome.runtime.sendMessage({ type: "list", windowId: source.id })).result;
       const workspace = list.find((entry) => entry.name === "Investigación");
-      const payload = { id: workspace.id, windowId: source.id, tabId: tab.id };
+      const payload = { id: workspace.id, windowId: source.id, tabIds: [tab.id] };
       const proposed = await chrome.runtime.sendMessage({ type: "move", ...payload });
       const recovery = await chrome.runtime.sendMessage({
         type: "recover", ...payload, recoveryWindowId: proposed.result?.recovery?.windowId,
@@ -1201,7 +1201,7 @@ test("guarda ediciones al salir, descarta altas y permite buscar y recorrer dest
     const source = await panel.evaluate((url) => chrome.tabs.create({ active: false, url }), tabUrl);
     await waitForNavigation(panel, source.id, tabUrl);
     await panel.evaluate(({ windowId, tabId }) =>
-      chrome.storage.session.set({ [`moveTabRequest:${windowId}`]: { tabId } }),
+      chrome.storage.session.set({ [`moveTabRequest:${windowId}`]: { tabIds: [tabId] } }),
     { windowId: source.windowId, tabId: source.id });
     const destination = panel.getByRole("searchbox", { name: "Buscar destino" });
     await destination.fill("musica");

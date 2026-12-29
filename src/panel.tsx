@@ -28,6 +28,7 @@ import { SearchField } from "./reui/search-field/search-field";
 import { navigateResults } from "./result-navigation";
 import { indexWorkspaces, searchWorkspaces } from "./workspace-search";
 import type { WorkspaceMatch } from "./workspace-search";
+import { useSelectedTabCount } from "./use-selected-tabs";
 import { useWorkspaces } from "./use-workspaces";
 import type { Workspace } from "./use-workspaces";
 import { BACKUP_FILE_LIMIT, MESSAGE, MOVE_REQUEST_KEY } from "../extension/workspace-model.js";
@@ -45,17 +46,18 @@ type RemovalConfirmation =
 interface Recovery {
   merge?: { linked: boolean; token: string; moveCount: number; duplicateCount: number; current: boolean };
   windowId: number | null;
-  tabId?: number;
+  tabIds?: number[];
 }
 
 type DialogState = EditorState
   | { type: "shortcuts" }
   | { type: "details"; workspace: Workspace }
-  | { type: "move"; tabId: number }
+  | { type: "move"; tabIds: number[] }
   | { type: "recover"; recovery: Recovery; workspace: Workspace };
 
 interface WorkspaceActionResult {
   recovery?: Recovery;
+  moved?: number;
   warning?: string;
 }
 
@@ -92,12 +94,13 @@ function saveBackup(backup: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
 }
 
-function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit, onTabs }: {
+function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, selectedTabCount, busy, onSaveName, onStopEditing, onOpen, onMove, onEdit, onTabs }: {
   match: WorkspaceMatch;
   organization: DropdownItem[];
   editing: boolean;
   canRename: boolean;
   hasCurrent: boolean;
+  selectedTabCount: number;
   busy: boolean;
   onSaveName: (name: string) => Promise<void>;
   onStopEditing: (restoreFocus: boolean) => void;
@@ -109,7 +112,7 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
   const { workspace } = match;
   const tabCount = workspace.tabCount === 1 ? "1 pestaña" : `${workspace.tabCount} pestañas`;
   const items = [
-    ...(!workspace.current ? [{ label: "Mover pestaña actual aquí", icon: <PanelsTopLeft size={14} />, onSelect: onMove, disabled: busy }] : []),
+    ...(!workspace.current ? [{ label: selectedTabCount > 1 ? `Mover ${selectedTabCount} pestañas aquí` : "Mover pestaña actual aquí", icon: <PanelsTopLeft size={14} />, onSelect: onMove, disabled: busy }] : []),
     ...(!workspace.open && !hasCurrent ? [{ label: "Vincular esta ventana", icon: <Link2 size={14} />, onSelect: () => onEdit("link"), disabled: busy }] : []),
     { label: "Renombrar", icon: <Pencil size={14} />, onSelect: () => onEdit("rename"), disabled: busy || !canRename },
     ...organization,
@@ -206,9 +209,10 @@ function WorkspaceDialog({ selection, open, busy, message, onDismiss, onSubmit, 
   </Dialog>;
 }
 
-function MovePicker({ open, busy, destinations, error, onDismiss, onSelect, restoreFocus }: {
+function MovePicker({ open, busy, tabCount, destinations, error, onDismiss, onSelect, restoreFocus }: {
   open: boolean;
   busy: boolean;
+  tabCount: number;
   destinations: Workspace[];
   error: string;
   onDismiss: () => void;
@@ -222,7 +226,7 @@ function MovePicker({ open, busy, destinations, error, onDismiss, onSelect, rest
     .sort((first, second) => first.rank - second.rank);
 
   return <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onDismiss(); }}>
-    <DialogContent title="Mover pestaña a Next Desk" description="Elegí un espacio de destino."
+    <DialogContent title={tabCount === 1 ? "Mover pestaña a Next Desk" : `Mover ${tabCount} pestañas a Next Desk`} description="Elegí un espacio de destino."
       closeLabel="Cerrar diálogo" className="workspace-dialog" onCloseAutoFocus={restoreFocus}
       onKeyDown={(event) => navigateResults(event, search.current, list.current)}
       onEscapeKeyDown={(event) => {
@@ -253,7 +257,7 @@ function MovePicker({ open, busy, destinations, error, onDismiss, onSelect, rest
           </li>)}
         </ul>
         {!matches.length && <p role="status" className="workspace-search-note">No hay destinos que coincidan.</p>}
-      </> : <EmptyState title="No hay destinos disponibles" description="Creá otro espacio para mover la pestaña." />}
+      </> : <EmptyState title="No hay destinos disponibles" description={`Creá otro espacio para mover ${tabCount === 1 ? "la pestaña" : "las pestañas"}.`} />}
       <div className="dialog-actions">
         <DialogClose asChild><Button variant="secondary" disabled={busy}>Cancelar</Button></DialogClose>
       </div>
@@ -308,6 +312,7 @@ function RecoveryDialog({ open, busy, name, recovery, error, onDismiss, onAltern
 
 function Panel() {
   const { workspaces, catalog, loading, requiresReload, listError, refresh, request } = useWorkspaces();
+  const selectedTabCount = useSelectedTabCount();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchReset, setSearchReset] = useState(0);
   const [workspaceDraft, setWorkspaceDraft] = useState<WorkspaceDraft | null>(null);
@@ -324,6 +329,7 @@ function Panel() {
   const running = useRef(false);
   const [dialog, setDialog] = useState<{ selection: DialogState; version: number; open: boolean }>();
   const [dialogError, setDialogError] = useState("");
+  const [pendingMove, setPendingMove] = useState<{ tabIds: number[]; workspaceId: string }>();
   const returnFocus = useRef<HTMLElement | null>(null);
   const newButton = useRef<HTMLButtonElement>(null);
   const workspaceFocus = useRef<{ workspaceId: string } | Pick<WorkspaceDraft, "sectionId" | "capture"> | null>(null);
@@ -367,10 +373,13 @@ function Panel() {
     let active = true;
     async function takeMoveRequest() {
       try {
-        const pending = await request<{ tabId: number } | null>(MESSAGE.TAKE_MOVE_REQUEST);
-        if (active && pending) openDialog({ type: "move", tabId: pending.tabId }, null);
+        const pending = await request<{ tabIds: number[]; workspaceId?: string } | null>(MESSAGE.TAKE_MOVE_REQUEST);
+        if (!active || !pending) return;
+        const { tabIds, workspaceId } = pending;
+        if (workspaceId) setPendingMove({ tabIds, workspaceId });
+        else openDialog({ type: "move", tabIds }, null);
       } catch {
-        if (active) toast.error("No se pudo abrir el selector para mover la pestaña.");
+        if (active) toast.error("No se pudo abrir el selector para mover las pestañas.");
       }
     }
 
@@ -529,12 +538,21 @@ function Panel() {
         closeDialog();
       }
     };
-    const successText = payload.mergeToken ? "Ventanas fusionadas." : type === "move" || typeof payload.tabId === "number" ? "Pestaña movida."
-      : type === "recover" ? "Ventana vinculada." : "Espacio abierto.";
+    const successText = payload.mergeToken ? "Ventanas fusionadas." : type === "recover" ? "Ventana vinculada." : "Espacio abierto.";
     return perform(() => request<WorkspaceActionResult>(type, { id: workspace.id, ...payload }),
-      (result) => result.recovery ? undefined : successText,
+      (result) => result.recovery ? undefined : !result.moved ? successText
+        : result.moved === 1 ? "Pestaña movida." : `Se movieron ${result.moved} pestañas.`,
       { inDialog, afterSuccess: handleResult });
   }
+
+  // El menú de Chrome no puede mostrar una decisión ni un error. El panel repite el traslado y los muestra.
+  useEffect(() => {
+    if (!pendingMove || loading || busy) return;
+    setPendingMove(undefined);
+    const workspace = workspaces.find(({ id }) => id === pendingMove.workspaceId);
+    if (workspace) void workspaceAction("move", workspace, { tabIds: pendingMove.tabIds });
+    else toast.error("Ese espacio ya no está disponible. Las pestañas siguen en esta ventana.");
+  }, [pendingMove, loading, busy]);
 
   if (requiresReload) {
     return <main className="panel">
@@ -609,7 +627,7 @@ function Panel() {
       renderRow={(match, organization) => {
         const { workspace } = match;
         return <WorkspaceRow match={match} organization={organization}
-          editing={editingId === workspace.id} canRename={!editingWorkspace} hasCurrent={hasCurrent} busy={busy}
+          editing={editingId === workspace.id} canRename={!editingWorkspace} hasCurrent={hasCurrent} selectedTabCount={selectedTabCount} busy={busy}
           onSaveName={(name) => saveWorkspaceName(workspace.id, name)} onStopEditing={(restoreFocus) => stopEditing(workspace.id, restoreFocus)}
           onTabs={(trigger) => openDialog({ type: "details", workspace }, trigger)}
           onOpen={() => {
@@ -673,10 +691,10 @@ function Panel() {
       </Dialog>}
     {dialog?.selection.type === "move" &&
       <MovePicker key={dialog.version} open={dialog.open} busy={busy} onDismiss={closeDialog} restoreFocus={restoreFocus}
-        error={dialogError} destinations={workspaces.filter((workspace) => !workspace.current)}
+        tabCount={dialog.selection.tabIds.length} error={dialogError} destinations={workspaces.filter((workspace) => !workspace.current)}
         onSelect={(workspace) => {
           if (dialog.selection.type === "move") {
-            void workspaceAction("move", workspace, { tabId: dialog.selection.tabId }, true);
+            void workspaceAction("move", workspace, { tabIds: dialog.selection.tabIds }, true);
           }
         }} />}
     {dialog?.selection.type === "recover" &&
@@ -689,8 +707,8 @@ function Panel() {
             void workspaceAction("open", workspace, { focusLinked: true }, true);
             return;
           }
-          const type = recovery.tabId === undefined ? "open" : "move";
-          void workspaceAction(type, workspace, { openCopy: true, tabId: recovery.tabId }, true);
+          const type = recovery.tabIds === undefined ? "open" : "move";
+          void workspaceAction(type, workspace, { openCopy: true, tabIds: recovery.tabIds }, true);
         }}
         onRecover={() => {
           if (dialog.selection.type !== "recover") return;
@@ -699,7 +717,7 @@ function Panel() {
             void workspaceAction("open", workspace, { mergeToken: recovery.merge.token }, true);
             return;
           }
-          void workspaceAction("recover", workspace, { recoveryWindowId: recovery.windowId, tabId: recovery.tabId }, true);
+          void workspaceAction("recover", workspace, { recoveryWindowId: recovery.windowId, tabIds: recovery.tabIds }, true);
         }} />}
     {dialog?.selection.type === "details" &&
       <WorkspaceDetails key={dialog.version} workspace={dialog.selection.workspace} request={request}
