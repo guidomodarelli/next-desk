@@ -10,6 +10,7 @@ const extension = resolve(import.meta.dirname, "../extension");
 /** Guarda en memoria los archivos de cada instalación con las rutas que usa el cliente de Drive. */
 export async function startDrive(testContext) {
   const files = new Map();
+  const drive = { files };
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, "http://localhost");
     const answer = (status, data) => {
@@ -35,6 +36,7 @@ export async function startDrive(testContext) {
     if (request.method === "PATCH") {
       if (!files.has(id)) return answer(404, {});
       Object.assign(files.get(id), { content: JSON.parse(body), modifiedTime: new Date().toISOString() });
+      drive.afterWrite?.();
       return answer(200, { id });
     }
     if (request.method === "DELETE") {
@@ -48,7 +50,8 @@ export async function startDrive(testContext) {
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
   testContext.after(() => { server.closeAllConnections(); server.close(); });
-  return { origin: `http://127.0.0.1:${server.address().port}`, files };
+  drive.origin = `http://127.0.0.1:${server.address().port}`;
+  return drive;
 }
 
 export async function openInstallation(testContext, drive) {

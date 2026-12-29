@@ -63,3 +63,38 @@ test("un equipo inactivo sale de Drive y al volver trae lo último sin perder lo
   assert.deepEqual(await names(active), ["Acme", "Sin conexión"]);
   assert.equal(drive.files.size, 2);
 });
+
+test("no borra el archivo de un equipo que volvió durante el retiro y publica el vencimiento de la última marca", { timeout: 45_000 }, async (testContext) => {
+  const drive = await startDrive(testContext);
+  const installation = await openInstallation(testContext, drive);
+  const weeksAgo = Date.now() - 20 * 24 * 60 * 60 * 1000;
+  await installation.panel.evaluate(() => chrome.storage.local.set({
+    workspaces: [{ id: "acme", name: "Acme", snapshot: { tabs: [], groups: [], activeIndex: 0 } }],
+  }));
+  await installation.send({ type: "drive-connect" });
+  const [[ownFile, own]] = drive.files;
+
+  drive.files.set("returning", {
+    appProperties: { kind: "next-desk-device-v1", device: "returning" }, modifiedTime: new Date(weeksAgo).toISOString(),
+    content: { version: 1, actor: "returning", records: [], seenAt: weeksAgo },
+  });
+  drive.afterWrite = () => { drive.files.get("returning").modifiedTime = new Date().toISOString(); };
+  await installation.send({ type: "drive-sync" });
+  assert.deepEqual(own.content.retired, ["returning"]);
+  assert.ok(drive.files.has("returning"));
+  drive.afterWrite = undefined;
+  drive.files.delete("returning");
+
+  await installation.panel.evaluate(() => chrome.storage.local.set({ workspaces: [] }));
+  await installation.send({ type: "drive-sync" });
+  await installation.send({ type: "drive-sync" });
+  assert.equal(own.content.records[0].value, null);
+  await installation.panel.evaluate(async (removedAt) => {
+    const { driveSync } = await chrome.storage.local.get("driveSync");
+    driveSync.owned.acme.removedAt = removedAt;
+    driveSync.observed.acme.removedAt = removedAt;
+    await chrome.storage.local.set({ driveSync });
+  }, weeksAgo);
+  assert.ok((await installation.send({ type: "drive-sync" })).result);
+  assert.deepEqual(drive.files.get(ownFile).content.records, []);
+});

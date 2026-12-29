@@ -11,14 +11,37 @@ import { covers } from "./revisions.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INACTIVE_MS = 7 * DAY_MS;
-// Hasta la 0.7.0 el archivo solo cambiaba con una edición: una semana sin cambios no indica inactividad.
-const INACTIVE_LEGACY_MS = 30 * DAY_MS;
 // Cubre la señal diaria y el atraso posible de la hora de Drive conocida al eliminar.
 const ACKNOWLEDGED_MS = 2 * DAY_MS;
+// Otro equipo puede retirar el archivo segundos después de una subida que no llegó a leer.
+const CONFIRMED_MS = 60 * 1000;
 
 /** Renueva una vez por día la señal que distingue a una instalación activa sin cambios. */
 export function nextSignal(seenAt, now = Date.now()) {
   return seenAt && now >= seenAt && now - seenAt < DAY_MS ? seenAt : now;
+}
+
+function mapParts(state, update) {
+  return { ...update(state), organization: update(state.organization ?? {}) };
+}
+
+/** Registra que los cambios se subieron, pero los recuerda hasta confirmar que el archivo sigue en Drive. */
+export function markUploaded(state, now = Date.now()) {
+  if (!state.unsent.length && !state.organization.unsent.length) return state;
+  return { ...mapParts(state, (part) => ({
+    ...part, unsent: [], unconfirmed: [...new Set([...part.unconfirmed ?? [], ...part.unsent])],
+  })), uploadedAt: now };
+}
+
+/** Olvida los cambios subidos cuando su archivo permaneció en Drive. */
+export function confirmUpload(state, published, now = Date.now()) {
+  if (!published || Math.abs(now - (state.uploadedAt ?? 0)) < CONFIRMED_MS) return state;
+  return mapParts(state, (part) => ({ ...part, unconfirmed: [] }));
+}
+
+/** Cambios locales que Drive podría no tener. */
+function pendingIds(part) {
+  return [...part?.unsent ?? [], ...part?.unconfirmed ?? []];
 }
 
 function recordsById(documents, part) {
@@ -78,7 +101,7 @@ function settleRemovals(previous, { observed, owned }, isRemoved, devices, part,
  */
 async function rejoin(state, workspaces, catalog, documents, openIds) {
   const remoteIds = new Set(recordsById(documents, "records").keys());
-  const unsent = new Set(state.unsent);
+  const unsent = new Set(pendingIds(state));
   const observed = {};
   const kept = [];
   for (const workspace of workspaces) {
@@ -92,11 +115,11 @@ async function rejoin(state, workspaces, catalog, documents, openIds) {
     // Sin huella, la reconciliación vuelve a publicar el cambio que no se había subido.
     observed[id] = unsent.has(id) ? { ...entry, fingerprint: "" } : entry;
   }
-  const organized = dropAbsentEntries(state.organization, catalog, documents, keptIds);
+  const organized = dropAbsentEntries({ ...state.organization, unsent: pendingIds(state.organization) }, catalog, documents, keptIds);
   return {
     workspaces: kept, catalog: organized.catalog,
     state: {
-      ...state, actor: crypto.randomUUID(), fileId: null, fileCreated: false, observed, owned: {}, unsent: [],
+      ...state, actor: crypto.randomUUID(), fileId: null, fileCreated: false, observed, owned: {}, unsent: [], unconfirmed: [],
       organization: organized.organization,
     },
   };
@@ -154,7 +177,8 @@ export async function synchronizeDevices({ state, workspaces, catalog, devices, 
 
   let merged = await reconcile(base, current.workspaces, current.catalog, available.map(({ document }) => document), openIds);
   const inactive = available.filter(({ modifiedAt, document }) =>
-    modifiedAt && now - modifiedAt > (document.seenAt ? INACTIVE_MS : INACTIVE_LEGACY_MS) && isAbsorbed(document, merged));
+    // Hasta la 0.7.0 no hay señal diaria y el equipo no sabría reincorporarse: reviviría lo eliminado.
+    document.seenAt && modifiedAt && now - modifiedAt > INACTIVE_MS && isAbsorbed(document, merged));
   if (inactive.length) {
     // Sin esos archivos, esta instalación pasa a publicar lo que solo estaba en ellos.
     const active = available.filter((device) => !inactive.includes(device)).map(({ document }) => document);
@@ -167,12 +191,15 @@ export async function synchronizeDevices({ state, workspaces, catalog, devices, 
   const { conflictCount, deferredCount, deferred } = merged;
   return {
     workspaces: merged.workspaces, catalog: merged.catalog, conflictCount,
-    inactive: inactive.map(({ fileId }) => fileId),
+    inactive: inactive.map(({ fileId, modifiedAt }) => ({ fileId, modifiedAt })),
     state: {
       ...base, deferredCount, deferred,
       ...settleRemovals(base, merged, (id) => !ids.has(id), available, "records", actor, now),
-      organization: settleRemovals(base.organization, merged.organization,
-        (key) => merged.organization.observed[key].value === null, available, "organization", actor, now),
+      organization: {
+        ...base.organization,
+        ...settleRemovals(base.organization, merged.organization,
+          (key) => merged.organization.observed[key].value === null, available, "organization", actor, now),
+      },
       retired: [...new Set([
         ...state.retired ?? [], ...documents.flatMap(({ retired }) => retired), ...inactive.map(({ document }) => document.actor),
       ])].sort(),

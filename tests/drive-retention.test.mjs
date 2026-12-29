@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { newSyncState, readSyncDocument, SYNC_FORMAT_VERSION } from "../extension/drive-sync/model.js";
-import { nextSignal, synchronizeDevices } from "../extension/drive-sync/retention.js";
+import { confirmUpload, markUploaded, nextSignal, synchronizeDevices } from "../extension/drive-sync/retention.js";
 import { emptyCatalog } from "../extension/workspace-catalog.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -19,11 +19,11 @@ function createDrive() {
   let nextFile = 0;
   drive.install = (workspaces = []) => {
     const current = { state: newSyncState(), workspaces, catalog: emptyCatalog(), legacy: false };
-    current.sync = async ({ openIds = [], failWrite = false } = {}) => {
+    current.sync = async ({ openIds = [], failWrite = false, beforeCleanup } = {}) => {
       const files = [...drive.files].map(([fileId, { json, modifiedAt }]) => ({ fileId, modifiedAt, document: readSyncDocument(JSON.parse(json)) }));
       const own = drive.files.get(current.state.fileId);
       const result = await synchronizeDevices({
-        state: current.state, workspaces: current.workspaces, catalog: current.catalog, openIds: new Set(openIds),
+        state: confirmUpload(current.state, Boolean(own), drive.time), workspaces: current.workspaces, catalog: current.catalog, openIds: new Set(openIds),
         devices: files.filter(({ fileId }) => fileId !== current.state.fileId), published: Boolean(own),
         now: Math.max(0, ...files.map(({ modifiedAt }) => modifiedAt)),
       });
@@ -41,9 +41,9 @@ function createDrive() {
         drive.files.set(fileId, { json, modifiedAt: drive.time });
         drive.writes += 1;
       }
-      Object.assign(state, { fileId, seenAt, unsent: [] });
-      state.organization.unsent = [];
-      result.inactive.forEach((id) => drive.files.delete(id));
+      current.state = { ...markUploaded(state, drive.time), fileId, seenAt };
+      await beforeCleanup?.();
+      result.inactive.forEach((file) => drive.files.delete(file.fileId));
     };
     current.remove = (id) => { current.workspaces = current.workspaces.filter((item) => item.id !== id); };
     current.ids = () => current.workspaces.map(({ id }) => id).sort();
@@ -174,8 +174,24 @@ test("una eliminación espera a los equipos con el espacio abierto y a las versi
   await updated.sync();
   await other.pass(20, [updated]);
   assert.equal(other.files.size, 2);
+  await other.pass(40, [updated]);
+  assert.equal(other.files.size, 2);
   assert.equal(other.removals().length, 1);
-  await other.pass(12, [updated]);
-  assert.equal(other.files.size, 1);
-  assert.deepEqual(updated.ids(), ["kept", "legacy"]);
+});
+
+test("un espacio subido mientras otro equipo retira el archivo no se pierde", async () => {
+  const drive = createDrive();
+  const [first, second] = await sharedSpaces(drive);
+  await drive.pass(8, [first]);
+  drive.time += DAY;
+  await first.sync({ beforeCleanup: async () => {
+    second.workspaces = [...second.workspaces, space("created")];
+    await second.sync();
+    await second.sync();
+  } });
+  assert.equal(drive.files.size, 1);
+  await second.sync();
+  await first.sync();
+  assert.deepEqual(second.ids(), ["created", "kept", "removed"]);
+  assert.deepEqual(first.ids(), second.ids());
 });

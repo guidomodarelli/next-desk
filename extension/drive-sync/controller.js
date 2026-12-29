@@ -6,7 +6,7 @@ import { createLocalChangeSchedule } from "./local-changes.js";
 import {
   DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState,
 } from "./model.js";
-import { nextSignal, synchronizeDevices } from "./retention.js";
+import { confirmUpload, markUploaded, nextSignal, synchronizeDevices } from "./retention.js";
 
 const SYNC_ALARM = "sync-google-drive";
 const SYNC_INTERVAL_MINUTES = 2;
@@ -134,7 +134,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
         await chrome.storage.local.get([STORAGE_KEY, WORKSPACE_CATALOG_KEY]);
       const openIds = await getOpenWorkspaceIds();
       const { workspaces: merged, catalog: organized, state: next, conflictCount, inactive } = await synchronizeDevices({
-        state, workspaces, catalog, devices, openIds, published: Boolean(published), now,
+        state: confirmUpload(state, Boolean(published)), workspaces, catalog, devices, openIds, published: Boolean(published), now,
       });
       const updated = { ...next, account };
       const changed = signature(merged) !== signature(workspaces);
@@ -163,7 +163,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
     });
     // Un equipo que solo recibió espacios también publica su archivo, para que los demás sepan que existe.
     const hasData = Object.keys(state.observed).length || Object.keys(state.organization.observed).length;
-    if (hasData && published?.json !== json) {
+    if ((hasData || published) && published?.json !== json) {
       const fileId = (removed ? null : ownId ?? state.fileId) ?? await drive.allocateFileId();
       const exists = Boolean(published);
       state = { ...state, fileId, fileCreated: exists };
@@ -171,9 +171,14 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
       await drive.writeDeviceFile(fileId, state.actor, json, exists);
       state = { ...state, fileCreated: true, seenAt };
     }
-    state = { ...state, unsent: [], organization: { ...state.organization, unsent: [] } };
-    // Recién ahora Drive tiene en el archivo propio todo lo que publicaban los equipos inactivos.
-    await Promise.all(reconciled.inactive.map((fileId) => drive.deleteDeviceFile(fileId)));
+    state = markUploaded(state);
+    if (reconciled.inactive.length) {
+      // Recién ahora el archivo propio tiene lo que publicaban los equipos inactivos.
+      // Si uno volvió mientras tanto, su archivo cambió y se conserva.
+      const latest = new Map((await drive.listDeviceFiles()).map((file) => [file.id, modifiedAt(file)]));
+      await Promise.all(reconciled.inactive.filter((file) => latest.get(file.fileId) === file.modifiedAt)
+        .map(({ fileId }) => drive.deleteDeviceFile(fileId)));
+    }
 
     await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: {
       ...state, fileId: state.fileId ?? ownId, fileCreated: state.fileCreated || Boolean(published), lastSyncedAt: Date.now(),
