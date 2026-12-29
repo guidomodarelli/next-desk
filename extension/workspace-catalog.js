@@ -11,7 +11,7 @@ export const CATALOG_SORT = Object.freeze({
 export const CATALOG_ACTION = Object.freeze({
   ADD_SECTION: "add-section", RENAME_SECTION: "rename-section", REMOVE_SECTION: "remove-section",
   MOVE_SECTION: "move-section-including-general", SET_EXPANDED: "set-expanded", SORT: "sort",
-  ASSIGN: "assign", MOVE_WORKSPACE: "move-workspace", ORDER: "order",
+  ASSIGN: "assign", ASSIGN_MANY: "assign-many", MOVE_WORKSPACE: "move-workspace", ORDER: "order",
 });
 
 /** Preferencias de vista que no se envían a otros equipos. */
@@ -133,6 +133,11 @@ export function updateCatalog(catalog, command, workspaces) {
     return { ...catalog, placements, orders, activity: {
       ...catalog.activity, [id]: { ...catalog.activity[id], updatedAt: Date.now() },
     } };
+  }
+
+  if (action === CATALOG_ACTION.ASSIGN_MANY && Array.isArray(command.ids) && command.ids.length) {
+    return command.ids.reduce((current, workspaceId) =>
+      updateCatalog(current, { action: CATALOG_ACTION.ASSIGN, id: workspaceId, sectionId }, workspaces), catalog);
   }
 
   if (action === CATALOG_ACTION.ORDER && Array.isArray(orderedIds) && orderedIds.length > 1 &&

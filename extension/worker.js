@@ -409,12 +409,12 @@ function assertWorkspaceAvailable(id) {
   if (removingWorkspaces.has(id)) throw new WorkspaceError("Este espacio está esperando que Chrome cierre su ventana.");
 }
 
-async function forgetWorkspace(id) {
+async function forgetWorkspaces(ids) {
   const [workspaces, recent] = await Promise.all([getWorkspaces(), getRecentWorkspaces()]);
-  await saveLocalWorkspaces(workspaces.filter((item) => item.id !== id), {
-    [RECENT_WORKSPACES_KEY]: recent.filter((workspaceId) => workspaceId !== id),
+  await saveLocalWorkspaces(workspaces.filter((item) => !ids.includes(item.id)), {
+    [RECENT_WORKSPACES_KEY]: recent.filter((workspaceId) => !ids.includes(workspaceId)),
   });
-  await forgetWindow(id);
+  for (const id of ids) await forgetWindow(id);
   return {};
 }
 
@@ -427,7 +427,7 @@ async function prepareWorkspaceRemoval(message) {
   const window = await getNormalWindow(bindings[message.id], { populate: true });
   const expected = removalConfirmation(message.id, window);
   if (!authorizesRemoval(expected, message.confirmation)) return { confirmation: expected };
-  if (!window) return forgetWorkspace(message.id);
+  if (!window) return forgetWorkspaces([message.id]);
 
   removingWorkspaces.add(message.id);
   // Start the native close after checking the tabs, but don't keep the global
@@ -445,10 +445,54 @@ async function removeWorkspace(message) {
     if (error instanceof WorkspaceError) throw error;
     if (error) throw new WorkspaceError("No se pudo cerrar la ventana. El espacio sigue guardado.", { cause: error });
 
-    return await enqueue(() => forgetWorkspace(message.id));
+    return await enqueue(() => forgetWorkspaces([message.id]));
   } finally {
     removingWorkspaces.delete(message.id);
   }
+}
+
+/** Consulta las ventanas de cada espacio sin eliminar nada. */
+async function removalConfirmations(ids) {
+  const [workspaces, bindings] = await Promise.all([getWorkspaces(), getBindings()]);
+  const confirmations = {};
+  for (const id of ids) {
+    if (!workspaces.some((workspace) => workspace.id === id)) continue;
+    confirmations[id] = removalConfirmation(id, await getNormalWindow(bindings[id], { populate: true }));
+  }
+  return confirmations;
+}
+
+/**
+ * Elimina varios espacios después de confirmar. Los guardados salen en una sola escritura.
+ * Los que cambiaron desde la confirmación o cuya ventana no se cierra se conservan.
+ */
+async function removeWorkspaces({ ids, confirmations }) {
+  if (!Array.isArray(ids) || !ids.length) throw new WorkspaceError("Elegí al menos un espacio.");
+  if (!confirmations) return { confirmations: await enqueue(() => removalConfirmations(ids)) };
+
+  const kept = [];
+  let open = [];
+  let removed = await enqueue(async () => {
+    const current = await removalConfirmations(ids);
+    const existing = Object.keys(current);
+    const authorized = existing.filter((id) => !removingWorkspaces.has(id) && authorizesRemoval(current[id], confirmations[id]));
+    kept.push(...existing.filter((id) => !authorized.includes(id)));
+    open = authorized.filter((id) => current[id].kind !== "saved");
+    const saved = authorized.filter((id) => !open.includes(id));
+    if (saved.length) await forgetWorkspaces(saved);
+    return saved.length;
+  });
+  for (const id of open) {
+    try {
+      const { confirmation } = await removeWorkspace({ id, confirmation: confirmations[id] });
+      if (confirmation) kept.push(id);
+      else removed += 1;
+    } catch (error) {
+      if (!(error instanceof WorkspaceError)) console.error("Bulk removal failed for a workspace", { workspaceId: id, error });
+      kept.push(id);
+    }
+  }
+  return { removed, kept };
 }
 
 function savedDomains(tabs) {
@@ -629,6 +673,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   const driveAction = driveActions.get(message.type);
   const operation = message.type === MESSAGE.REMOVE ? removeWorkspace(message)
+    : message.type === MESSAGE.REMOVE_MANY ? removeWorkspaces(message)
     : driveAction ? driveAction() : enqueue(() => dispatch(message));
   void operation.then(
     (result) => sendResponse({ result }),
