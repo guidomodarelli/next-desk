@@ -84,7 +84,8 @@ function includesPages(workspace, candidate) {
 
 /**
  * Reconciles device-owned revisions without allowing one device to overwrite
- * another device's document. A live edit wins over a concurrent deletion and
+ * another device's document. A live edit wins over a concurrent deletion,
+ * except for conflict copies that keep their generated name, and
  * divergent live edits become deterministic conflict copies.
  *
  * Remote values wait while their workspace window is open, so a sync never
@@ -126,10 +127,13 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
     const live = liveHeads(heads);
     const current = local.get(id);
     const liveEdit = openIds.has(id) && edited.has(id) && current && heads.size > 1 ? heads.get(signature(current)) : undefined;
-    const winner = liveEdit ?? live[0]?.[1] ?? heads.values().next().value;
+    // Las versiones hasta la 0.6.2 republican las copias que reciben y anulaban su eliminación.
+    const removal = heads.get(signature(null));
+    const removedCopy = removal && live.every(([, record]) => isConflictCopy(record.value));
+    const winner = liveEdit ?? (removedCopy ? removal : live[0]?.[1]) ?? heads.values().next().value;
     let clock = mergeClocks(records.map((record) => record.clock));
 
-    for (const [, record] of live) {
+    for (const [, record] of winner.value ? live : []) {
       if (record === winner || (record.value.name === winner.value.name && includesPages(winner.value, record.value))) continue;
       // Una copia sin renombrar converge a una versión. Copiarla otra vez multiplicaría los espacios.
       if (isConflictCopy(record.value) && isConflictCopy(winner.value)) continue;

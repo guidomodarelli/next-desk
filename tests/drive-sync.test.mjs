@@ -446,3 +446,22 @@ test("reconoce la copia que creó una versión anterior para el mismo conflicto"
   await first.sync([second]);
   assert.equal(first.workspaces.length, 3);
 });
+
+test("eliminar una copia prevalece aunque otro equipo la vuelva a publicar, pero no si se renombró", async () => {
+  const copy = { ...workspace("Trabajo (conflicto)"), id: "conflict-example" };
+  for (const [name, remaining] of [["Trabajo (conflicto)", 0], ["Versión del lunes", 1]]) {
+    const first = installation("first", [copy]);
+    const second = installation("second");
+    await first.sync([]);
+    await second.sync([first]);
+    first.workspaces = [];
+    await first.sync([]);
+    // Una versión anterior publica como edición propia la copia que acaba de recibir.
+    second.workspaces = [{ ...copy, name, snapshot: { ...copy.snapshot, activeIndex: 0, tabs: workspace("", "/changed").snapshot.tabs } }];
+    await second.sync([]);
+    await first.sync([second]);
+    await second.sync([first]);
+    assert.equal(first.workspaces.length, remaining);
+    assert.equal(second.workspaces.length, remaining);
+  }
+});
