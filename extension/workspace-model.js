@@ -30,6 +30,15 @@ export const MESSAGE = Object.freeze({
   IMPORT: "import",
 });
 
+/**
+ * Serializa sin depender del orden de los campos. Chrome los devuelve ordenados
+ * alfabéticamente, por lo que JSON.stringify distingue valores que son iguales.
+ */
+export function signature(value) {
+  return JSON.stringify(value, (key, entry) => entry && typeof entry === "object" && !Array.isArray(entry)
+    ? Object.fromEntries(Object.entries(entry).sort(([first], [second]) => first < second ? -1 : 1)) : entry);
+}
+
 const WEB_PROTOCOLS = new Set(["https:", "http:"]);
 const GROUP_COLORS = new Set(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]);
 
