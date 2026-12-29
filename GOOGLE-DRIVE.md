@@ -45,7 +45,7 @@ La carpeta resultante es `dist/next-desk-drive/`. Podés cargarla descomprimida 
 
 ## Qué pasa al sincronizar
 
-- Cada instalación escribe un archivo propio en la carpeta privada de Next Desk en Drive. Si dos equipos cambian el mismo espacio a la vez, se conserva una copia con el sufijo «(conflicto)» solo cuando la otra versión tiene otro nombre o páginas que se perderían. Un espacio abierto mantiene sus pestañas y la copia guarda la versión del otro equipo.
+- Cada instalación escribe un archivo propio en la carpeta privada de Next Desk en Drive. Si dos equipos cambian el mismo espacio a la vez, se conserva una copia con el sufijo «(conflicto)» solo cuando la otra versión tiene otro nombre o páginas que se perderían. Mientras un espacio está abierto, sus pestañas no cambian.
 - Las secciones, su orden y la ubicación de cada espacio se sincronizan desde la 0.6.2. Actualizá Next Desk en todos los equipos. Si dos cambian lo mismo a la vez, ambos conservan una de las dos versiones. El plegado y el orden de los espacios dentro de cada sección quedan en cada instalación.
 - Un cambio remoto espera si la ventana de ese espacio está abierta en este equipo. Las pestañas activas y los formularios siguen en su ventana.
 - Al crear, renombrar o eliminar un espacio, o al abrir, cerrar, mover, reordenar o cambiar la URL de una pestaña, Next Desk sincroniza después de una pausa breve. El intervalo de unos dos minutos detecta cambios de otros equipos y vuelve a intentar cuando la conexión falla. También podés usar **Sincronizar ahora**.

@@ -56,7 +56,7 @@ test("imports the existing space on a second device and preserves later changes 
   assert.equal(missingDeletion.owned[WORKSPACE_ID].value, null);
 });
 
-test("keeps simultaneous edits in one repeatable copy and keeps the live window", async () => {
+test("keeps simultaneous edits in one repeatable copy and defers updates to live windows", async () => {
   const first = device("first");
   const second = device("second");
   const original = workspace("Trabajo");
@@ -70,12 +70,12 @@ test("keeps simultaneous edits in one repeatable copy and keeps the live window"
   const live = await reconcileWorkspaces({ ...second, ...editedSecond }, [secondEdit],
     [published(first, editedFirst)], new Set([WORKSPACE_ID]));
   assert.deepEqual(live.workspaces.find(({ id }) => id === WORKSPACE_ID), secondEdit);
-  assert.equal(live.deferredCount, 0);
+  assert.equal(live.deferredCount, 1);
   assert.equal(live.conflictCount, 1);
 
   const afterClose = await reconcileWorkspaces({ ...second, ...live }, live.workspaces,
     [published(first, editedFirst)], new Set());
-  assert.deepEqual(afterClose.workspaces.find(({ id }) => id === WORKSPACE_ID), secondEdit);
+  assert.deepEqual(afterClose.workspaces.find(({ id }) => id === WORKSPACE_ID), firstEdit);
   assert.equal(afterClose.workspaces.filter(({ name }) => name.endsWith(" (conflicto)")).length, 1);
 
   const independentlyMerged = await reconcileWorkspaces({ ...first, ...editedFirst }, [firstEdit],
@@ -399,4 +399,50 @@ test("un cambio simultáneo de pestaña activa no crea una copia y las copias no
   await third.sync([fourth]);
   assert.equal(third.workspaces.length, 1);
   assert.deepEqual(third.workspaces, fourth.workspaces);
+});
+
+test("dos equipos con el mismo espacio abierto resuelven igual y dejan de publicar revisiones", async () => {
+  const first = installation("first", [workspace("Trabajo")]);
+  const second = installation("second");
+  await first.sync([]);
+  await second.sync([first]);
+  first.edit("/first");
+  second.edit("/second");
+  const exchange = async () => {
+    // Cada equipo lee el documento que el otro publicó antes de esta sincronización.
+    const [firstDocument, secondDocument] = [first.publish(), second.publish()];
+    await first.sync([{ publish: () => secondDocument }], [WORKSPACE_ID]);
+    await second.sync([{ publish: () => firstDocument }], [WORKSPACE_ID]);
+  };
+  await exchange();
+  await exchange();
+  await exchange();
+  const revisions = JSON.stringify([first.publish(), second.publish()]);
+  await exchange();
+  assert.equal(JSON.stringify([first.publish(), second.publish()]), revisions);
+  assert.equal(first.workspaces.length, 2);
+  assert.equal(second.workspaces.length, 2);
+
+  await first.sync([second]);
+  await second.sync([first]);
+  const contents = ({ workspaces }) => workspaces.map(({ id, snapshot }) => [id, snapshot.tabs[0].url]).sort();
+  assert.deepEqual(contents(first), contents(second));
+  assert.deepEqual(contents(first).map(([, url]) => url).sort(), ["https://example.test/first", "https://example.test/second"]);
+});
+
+test("reconoce la copia que creó una versión anterior para el mismo conflicto", async () => {
+  const first = installation("first", [workspace("Trabajo", "/a")]);
+  const second = installation("second", [workspace("Trabajo", "/b")]);
+  await first.sync([]);
+  await second.sync([]);
+  const legacyIds = await Promise.all([first, second].map(async ({ workspaces: [saved] }) => {
+    const { tabs, groups, activeIndex } = saved.snapshot;
+    const content = JSON.stringify({ id: saved.id, name: saved.name, snapshot: {
+      tabs: tabs.map(({ url, pinned, groupIndex }) => ({ url, pinned, groupIndex })), groups, activeIndex } });
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${saved.id}\n${content}`));
+    return `conflict-${Buffer.from(hash).toString("hex")}`;
+  }));
+  first.workspaces.push(...legacyIds.map((id, index) => ({ ...workspace("Trabajo (conflicto)", index ? "/b" : "/a"), id })));
+  await first.sync([second]);
+  assert.equal(first.workspaces.length, 3);
 });

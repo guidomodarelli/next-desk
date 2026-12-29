@@ -53,8 +53,10 @@ async function digest(text) {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function makeConflictId(workspaceId, content) {
-  return `${CONFLICT_PREFIX}${await digest(`${workspaceId}\n${content}`)}`;
+/** El primer identificador es el vigente. El segundo es el que usaban las versiones hasta la 0.6.2. */
+function conflictIds(workspace) {
+  return Promise.all([signature(workspace), JSON.stringify(readWorkspace(workspace, workspace.id))].map(async (content) =>
+    `${CONFLICT_PREFIX}${await digest(`${workspace.id}\n${content}`)}`));
 }
 
 /** Las versiones hasta la 0.6.2 calculaban la huella con el orden de campos del documento. */
@@ -87,19 +89,22 @@ function includesPages(workspace, candidate) {
  *
  * Remote values wait while their workspace window is open, so a sync never
  * closes live tabs or mistakes their unchanged state for a new local edit.
- * Edits in an open window supersede concurrent revisions, which are copied once.
+ * An edit made in an open window since the last sync supersedes concurrent
+ * revisions, which are copied once. Otherwise every device picks the same winner.
  */
 export async function reconcileWorkspaces(state, workspaces, remoteDocuments, openIds) {
   const local = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
   const observed = { ...state.observed };
   const owned = { ...state.owned };
   const actor = state.actor;
+  const edited = new Set();
 
   for (const id of new Set([...local.keys(), ...Object.keys(observed)])) {
     const value = local.get(id) ?? null;
     if (await wasObserved(observed[id], value)) continue;
     const fingerprint = await digest(signature(value));
     addRecord(owned, actor, id, value, observed[id]?.clock);
+    edited.add(id);
     observed[id] = { fingerprint, clock: owned[id].clock };
   }
 
@@ -120,16 +125,17 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
     const heads = getDistinctHeads(records);
     const live = liveHeads(heads);
     const current = local.get(id);
-    const liveEdit = openIds.has(id) && current && heads.size > 1 ? heads.get(signature(current)) : undefined;
+    const liveEdit = openIds.has(id) && edited.has(id) && current && heads.size > 1 ? heads.get(signature(current)) : undefined;
     const winner = liveEdit ?? live[0]?.[1] ?? heads.values().next().value;
     let clock = mergeClocks(records.map((record) => record.clock));
 
-    for (const [content, record] of live) {
+    for (const [, record] of live) {
       if (record === winner || (record.value.name === winner.value.name && includesPages(winner.value, record.value))) continue;
       // Una copia sin renombrar converge a una versión. Copiarla otra vez multiplicaría los espacios.
       if (isConflictCopy(record.value) && isConflictCopy(winner.value)) continue;
-      const copyId = await makeConflictId(id, content);
-      if (candidates.has(copyId) || observed[copyId]) continue;
+      const ids = await conflictIds(record.value);
+      if (ids.some((candidate) => candidates.has(candidate) || observed[candidate])) continue;
+      const [copyId] = ids;
       const name = record.value.name.slice(0, NAME_LIMIT - CONFLICT_SUFFIX.length) + CONFLICT_SUFFIX;
       const copy = { ...record.value, id: copyId, name };
       addRecord(owned, actor, copyId, copy, {});
