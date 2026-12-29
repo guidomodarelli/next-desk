@@ -1,6 +1,6 @@
 import { accessToken } from "./authorization.js";
 import { WORKSPACE_CATALOG_KEY, emptyCatalog } from "../workspace-catalog.js";
-import { STORAGE_KEY, WorkspaceError } from "../workspace-model.js";
+import { STORAGE_KEY, signature, WorkspaceError } from "../workspace-model.js";
 import { DriveRequestError, isExpiredToken, openGoogleDrive } from "./client.js";
 import { createLocalChangeSchedule } from "./local-changes.js";
 import {
@@ -134,7 +134,7 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
       const { catalog: organized, organization } =
         reconcileOrganization(state, catalog, documents, new Set(merged.map(({ id }) => id)));
       const updated = { ...state, account, observed, owned, organization, deferredCount };
-      const changed = JSON.stringify(merged) !== JSON.stringify(workspaces);
+      const changed = signature(merged) !== signature(workspaces);
       try {
         await chrome.storage.local.set({
           ...(changed && { [STORAGE_KEY]: merged }),

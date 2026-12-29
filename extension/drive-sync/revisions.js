@@ -3,10 +3,10 @@
  * @module drive-sync/revisions
  */
 
+import { signature } from "../workspace-model.js";
+
 const SYNC_ID = /^[a-zA-Z0-9_-]{1,120}$/;
 const emptyDictionary = () => Object.create(null);
-
-export const signature = (value) => JSON.stringify(value);
 
 export function validId(value) {
   return typeof value === "string" && SYNC_ID.test(value) &&

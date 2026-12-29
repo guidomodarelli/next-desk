@@ -56,7 +56,7 @@ test("imports the existing space on a second device and preserves later changes 
   assert.equal(missingDeletion.owned[WORKSPACE_ID].value, null);
 });
 
-test("keeps simultaneous edits in one repeatable copy and defers updates to live windows", async () => {
+test("keeps simultaneous edits in one repeatable copy and keeps the live window", async () => {
   const first = device("first");
   const second = device("second");
   const original = workspace("Trabajo");
@@ -70,12 +70,12 @@ test("keeps simultaneous edits in one repeatable copy and defers updates to live
   const live = await reconcileWorkspaces({ ...second, ...editedSecond }, [secondEdit],
     [published(first, editedFirst)], new Set([WORKSPACE_ID]));
   assert.deepEqual(live.workspaces.find(({ id }) => id === WORKSPACE_ID), secondEdit);
-  assert.equal(live.deferredCount, 1);
+  assert.equal(live.deferredCount, 0);
   assert.equal(live.conflictCount, 1);
 
   const afterClose = await reconcileWorkspaces({ ...second, ...live }, live.workspaces,
     [published(first, editedFirst)], new Set());
-  assert.deepEqual(afterClose.workspaces.find(({ id }) => id === WORKSPACE_ID), firstEdit);
+  assert.deepEqual(afterClose.workspaces.find(({ id }) => id === WORKSPACE_ID), secondEdit);
   assert.equal(afterClose.workspaces.filter(({ name }) => name.endsWith(" (conflicto)")).length, 1);
 
   const independentlyMerged = await reconcileWorkspaces({ ...first, ...editedFirst }, [firstEdit],
@@ -306,4 +306,97 @@ test("un orden remoto espera a sus secciones y no se reemplaza mientras falta el
   assert.deepEqual(shared(third.catalog), shared(second.catalog));
   assert.deepEqual(third.catalog.sections, [sections[1], sections[0]]);
   assert.equal(third.catalog.generalIndex, 2);
+});
+
+/** chrome.storage devuelve los campos ordenados alfabéticamente. */
+function throughChromeStorage(value) {
+  if (Array.isArray(value)) return value.map(throughChromeStorage);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, throughChromeStorage(value[key])]));
+}
+
+function installation(actor, workspaces = []) {
+  const current = { state: device(actor), workspaces };
+  current.publish = () => published(current.state, current.state);
+  current.sync = async (others, openIds = []) => {
+    const { workspaces: merged, observed, owned, ...counts } = await reconcileWorkspaces(
+      current.state, throughChromeStorage(current.workspaces), others.map((other) => other.publish()), new Set(openIds));
+    current.state = throughChromeStorage({ ...current.state, observed, owned });
+    current.workspaces = throughChromeStorage(merged);
+    return counts;
+  };
+  current.edit = (...suffixes) => {
+    current.workspaces = current.workspaces.map((item) => item.id === WORKSPACE_ID ? { ...item, snapshot: {
+      ...item.snapshot, tabs: suffixes.map((suffix) => workspace("", suffix).snapshot.tabs[0]),
+    } } : item);
+  };
+  return current;
+}
+
+test("los campos que Chrome devuelve en otro orden no cuentan como un cambio", async () => {
+  const first = installation("first", [workspace("Trabajo")]);
+  const second = installation("second");
+  await first.sync([]);
+  for (let round = 0; round < 3; round++) {
+    await second.sync([first]);
+    await first.sync([second]);
+  }
+  assert.equal(first.workspaces.length, 1);
+  assert.equal(second.workspaces.length, 1);
+  assert.deepEqual(second.state.owned, {});
+});
+
+test("reconoce la huella guardada por la 0.6.2 sin publicar un cambio al actualizar", async () => {
+  const saved = workspace("Trabajo");
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(saved)));
+  const first = installation("first", [saved]);
+  await first.sync([]);
+  const second = installation("second", [saved]);
+  second.state.observed = { [WORKSPACE_ID]: { clock: { first: 1 }, fingerprint: Buffer.from(hash).toString("hex") } };
+  await second.sync([first]);
+  assert.deepEqual(second.state.owned, {});
+});
+
+test("navegar en un espacio abierto después de un conflicto no genera más copias", async () => {
+  const first = installation("first", [workspace("Trabajo")]);
+  const second = installation("second");
+  await first.sync([]);
+  await second.sync([first]);
+  second.edit("/remote");
+  await second.sync([first]);
+  for (let step = 0; step < 5; step++) {
+    first.edit("/", `/step-${step}`);
+    await first.sync([second], [WORKSPACE_ID]);
+    await second.sync([first]);
+  }
+  for (const { workspaces } of [first, second]) {
+    assert.equal(workspaces.length, 2);
+    assert.equal(workspaces.find(({ id }) => id === WORKSPACE_ID).snapshot.tabs[1].url, "https://example.test/step-4");
+    assert.equal(workspaces.find(({ id }) => id !== WORKSPACE_ID).snapshot.tabs[0].url, "https://example.test/remote");
+  }
+});
+
+test("un cambio simultáneo de pestaña activa no crea una copia y las copias no se copian", async () => {
+  const saved = workspace("Trabajo");
+  const first = installation("first", [saved]);
+  const second = installation("second");
+  first.edit("/a", "/b");
+  await first.sync([]);
+  await second.sync([first]);
+  first.workspaces[0].snapshot.activeIndex = 1;
+  second.edit("/b", "/a");
+  await first.sync([]);
+  await second.sync([first]);
+  await first.sync([second]);
+  assert.equal(second.workspaces.length, 1);
+  assert.deepEqual(first.workspaces, second.workspaces);
+
+  const copy = (url) => ({ ...workspace("Trabajo (conflicto)", url), id: "conflict-example" });
+  const third = installation("third", [copy("/third")]);
+  const fourth = installation("fourth", [copy("/fourth")]);
+  await third.sync([]);
+  await fourth.sync([third]);
+  await third.sync([fourth]);
+  assert.equal(third.workspaces.length, 1);
+  assert.deepEqual(third.workspaces, fourth.workspaces);
 });

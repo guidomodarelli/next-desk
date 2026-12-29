@@ -1,7 +1,7 @@
-import { NAME_LIMIT, readWorkspace } from "../workspace-model.js";
+import { NAME_LIMIT, readWorkspace, signature } from "../workspace-model.js";
 import { readOrganization } from "./organization.js";
 import {
-  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, signature, validId,
+  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, validId,
 } from "./revisions.js";
 
 export const DRIVE_SYNC_STATE = "driveSync";
@@ -10,6 +10,7 @@ export const DRIVE_SYNC_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 export const SYNC_FORMAT_VERSION = 1;
 
 const CONFLICT_SUFFIX = " (conflicto)";
+const CONFLICT_PREFIX = "conflict-";
 
 export function newSyncState() {
   return {
@@ -53,7 +54,30 @@ async function digest(text) {
 }
 
 async function makeConflictId(workspaceId, content) {
-  return `conflict-${await digest(`${workspaceId}\n${content}`)}`;
+  return `${CONFLICT_PREFIX}${await digest(`${workspaceId}\n${content}`)}`;
+}
+
+/** Las versiones hasta la 0.6.2 calculaban la huella con el orden de campos del documento. */
+async function wasObserved(observed, value) {
+  if (!observed) return false;
+  if (observed.fingerprint === await digest(signature(value))) return true;
+  if (!value) return false;
+  try {
+    return observed.fingerprint === await digest(JSON.stringify(readWorkspace(value, value.id)));
+  } catch {
+    // Un espacio local que el formato ya no admite cuenta como modificado.
+    return false;
+  }
+}
+
+function isConflictCopy(workspace) {
+  return workspace.id.startsWith(CONFLICT_PREFIX) && workspace.name.endsWith(CONFLICT_SUFFIX);
+}
+
+/** Cambiar de pestaña, moverla o agruparla no justifica una copia: no se pierde ninguna página. */
+function includesPages(workspace, candidate) {
+  const urls = new Set(workspace.snapshot.tabs.map((tab) => tab.url));
+  return candidate.snapshot.tabs.every((tab) => urls.has(tab.url));
 }
 
 /**
@@ -63,6 +87,7 @@ async function makeConflictId(workspaceId, content) {
  *
  * Remote values wait while their workspace window is open, so a sync never
  * closes live tabs or mistakes their unchanged state for a new local edit.
+ * Edits in an open window supersede concurrent revisions, which are copied once.
  */
 export async function reconcileWorkspaces(state, workspaces, remoteDocuments, openIds) {
   const local = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
@@ -72,8 +97,8 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
 
   for (const id of new Set([...local.keys(), ...Object.keys(observed)])) {
     const value = local.get(id) ?? null;
+    if (await wasObserved(observed[id], value)) continue;
     const fingerprint = await digest(signature(value));
-    if (observed[id]?.fingerprint === fingerprint) continue;
     addRecord(owned, actor, id, value, observed[id]?.clock);
     observed[id] = { fingerprint, clock: owned[id].clock };
   }
@@ -94,10 +119,15 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
   for (const [id, records] of candidates) {
     const heads = getDistinctHeads(records);
     const live = liveHeads(heads);
-    const winner = live[0]?.[1] ?? heads.values().next().value;
-    const clock = mergeClocks(records.map((record) => record.clock));
+    const current = local.get(id);
+    const liveEdit = openIds.has(id) && current && heads.size > 1 ? heads.get(signature(current)) : undefined;
+    const winner = liveEdit ?? live[0]?.[1] ?? heads.values().next().value;
+    let clock = mergeClocks(records.map((record) => record.clock));
 
-    for (const [content, record] of live.slice(1)) {
+    for (const [content, record] of live) {
+      if (record === winner || (record.value.name === winner.value.name && includesPages(winner.value, record.value))) continue;
+      // Una copia sin renombrar converge a una versión. Copiarla otra vez multiplicaría los espacios.
+      if (isConflictCopy(record.value) && isConflictCopy(winner.value)) continue;
       const copyId = await makeConflictId(id, content);
       if (candidates.has(copyId) || observed[copyId]) continue;
       const name = record.value.name.slice(0, NAME_LIMIT - CONFLICT_SUFFIX.length) + CONFLICT_SUFFIX;
@@ -108,13 +138,20 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
       conflictCount += 1;
     }
 
+    if (liveEdit) {
+      // Publicar una revisión que cubra a las demás evita repetir el conflicto en cada navegación.
+      addRecord(owned, actor, id, winner.value, clock);
+      clock = owned[id].clock;
+    }
+
     const winningSignature = signature(winner.value);
-    if (openIds.has(id) && winningSignature !== signature(local.get(id) ?? null)) {
+    const unchanged = winningSignature === signature(current ?? null);
+    if (openIds.has(id) && !unchanged) {
       deferredCount += 1;
       continue;
     }
     if (winner.value === null) local.delete(id);
-    else local.set(id, winner.value);
+    else if (!unchanged) local.set(id, winner.value);
     observed[id] = { fingerprint: await digest(winningSignature), clock };
   }
 

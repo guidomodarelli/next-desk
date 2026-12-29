@@ -4,9 +4,9 @@
  * @module drive-sync/organization
  */
 import { GENERAL_SECTION, INACTIVE_SECTION, orderedSections } from "../workspace-catalog.js";
-import { NAME_LIMIT } from "../workspace-model.js";
+import { NAME_LIMIT, signature } from "../workspace-model.js";
 import {
-  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, signature, validId,
+  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, validId,
 } from "./revisions.js";
 
 const ORDER_KEY = "order";

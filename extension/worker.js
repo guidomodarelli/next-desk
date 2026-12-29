@@ -4,7 +4,7 @@ import {
 import {
   BACKUP_FILE_LIMIT, BACKUP_VERSION, BINDINGS_KEY, MESSAGE, MOVE_REQUEST_KEY, NEW_TAB,
   RECENT_WORKSPACES_KEY, STORAGE_KEY, SWITCH_RECENT_COMMAND,
-  WorkspaceError, captureSnapshot, readBackup, restorableUrl, workspaceName,
+  WorkspaceError, captureSnapshot, readBackup, restorableUrl, signature, workspaceName,
 } from "./workspace-model.js";
 import { installDriveSync } from "./drive-sync/controller.js";
 import { findRestoredWindows, keepWindow, markAutomaticWindow, matchingWindows, preferLateWindow, restoredBindings } from "./workspace-recovery.js";
@@ -157,7 +157,7 @@ async function persistWindow(windowId) {
 
   const workspaces = await getWorkspaces();
   const workspace = workspaces.find((item) => item.id === workspaceId);
-  if (!workspace || JSON.stringify(workspace.snapshot) === JSON.stringify(snapshot)) return;
+  if (!workspace || signature(workspace.snapshot) === signature(snapshot)) return;
 
   workspace.snapshot = snapshot;
   await saveLocalWorkspaces(workspaces);

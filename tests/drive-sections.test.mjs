@@ -103,4 +103,9 @@ test("otra instalación recibe las secciones y la ubicación de cada espacio", {
   }
   await first.send({ type: "drive-sync" });
   await first.panel.locator(`#section-${section.id}`).getByText("Clientes activos", { exact: true }).waitFor();
+  for (const installation of [second, first]) {
+    await installation.send({ type: "drive-sync" });
+    assert.deepEqual((await installation.stored("workspaces")).map(({ name }) => name), ["Acme"]);
+  }
+  assert.deepEqual((await second.stored("driveSync")).owned, {});
 });
