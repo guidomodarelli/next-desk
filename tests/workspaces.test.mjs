@@ -874,11 +874,14 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await search.fill("ingenieria git.example");
     assert.deepEqual(await panel.locator("mark").allTextContents(), ["Ingeniería", "git.example"]);
     const result = panel.getByRole("button", { name: /Abrir Ingeniería,/ });
-    const statusBadge = result.locator(".workspace-status");
+    const resultStatus = result.locator(".workspace-status");
+    assert.equal(await resultStatus.count(), 0, "Un espacio guardado no lleva marca");
+    await search.press("Enter");
+    await panel.getByRole("button", { name: /Abrir Ingeniería, Abierto/ }).waitFor();
     for (const width of [320, 350, 768]) {
       await panel.setViewportSize({ width, height: 800 });
       const bounds = await Promise.all([
-        result, statusBadge,
+        result, resultStatus,
         panel.getByRole("button", { name: /^Ver pestañas de Ingeniería,/ }),
         panel.getByRole("button", { name: "Acciones para Ingeniería" }),
       ].map((element) => element.boundingBox()));
@@ -887,8 +890,6 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
         `Centros verticales con dominio a ${width}px: ${centers.join(", ")}`);
     }
     await panel.setViewportSize({ width: 320, height: 800 });
-    await search.press("Enter");
-    await panel.getByRole("button", { name: /Abrir Ingeniería, Abierto/ }).waitFor();
 
     await search.fill("");
     const filter = panel.getByRole("button", { name: /Filtrar por estado/ });
@@ -955,7 +956,8 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await planningOpen.waitFor();
     const nameRect = await planningOpen.locator("[data-workspace-name]").boundingBox();
     const status = planningOpen.locator(".workspace-status");
-    await status.getByText("Abierto", { exact: true }).waitFor();
+    assert.equal(await status.getAttribute("title"), "Abierto");
+    assert.equal(await status.textContent(), "");
     const statusRect = await status.boundingBox();
     const tabsRect = await panel.getByRole("button", { name: /^Ver pestañas de Planificación,/ }).boundingBox();
     assert.ok(statusRect.x >= nameRect.x + nameRect.width);
@@ -1097,7 +1099,7 @@ test("searches, edits and organizes workspaces with the macOS shortcuts", { time
     await search.fill("");
 
     const archive = panel.getByRole("region", { name: "Archivo", exact: true });
-    await product.getByRole("button", { name: /Abrir Ingeniería/ }).locator(".workspace-status")
+    await product.getByRole("button", { name: /Abrir Ingeniería/ }).locator("[data-workspace-name]")
       .dragTo(archive.getByRole("heading", { name: "Archivo", exact: true }));
     await archive.getByRole("button", { name: /Abrir Ingeniería/ }).waitFor();
     await archive.getByRole("button", { name: "Archivo", exact: true }).dragTo(

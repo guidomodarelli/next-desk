@@ -6,7 +6,6 @@ import "./reui/theme.css";
 import "./panel.css";
 import { Accordion } from "./reui/accordion/accordion";
 import { Alert } from "./reui/alert/alert";
-import { Badge } from "./reui/badge/badge";
 import { Button } from "./reui/button/button";
 import { Dialog, DialogClose, DialogContent } from "./reui/dialog/dialog";
 import type { DropdownItem } from "./reui/dropdown-menu/dropdown-menu";
@@ -24,6 +23,7 @@ import { NameButton, RENAME_SHORTCUT_LABEL } from "./name-button";
 import { WorkspaceDetails } from "./workspace-details";
 import { Highlight, WorkspaceBrowser, sectionButton } from "./workspace-browser";
 import { countSpaces } from "./workspace-selection";
+import { WorkspaceStatus, describeStatus } from "./workspace-status";
 import { SearchField } from "./reui/search-field/search-field";
 import { navigateResults } from "./result-navigation";
 import { indexWorkspaces, searchWorkspaces } from "./workspace-search";
@@ -107,7 +107,6 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
   onEdit: (type: "rename" | "link" | "remove" | "details") => void;
 }) {
   const { workspace } = match;
-  const state = workspace.current ? "Esta ventana" : workspace.open ? "Abierto" : "Guardado";
   const tabCount = workspace.tabCount === 1 ? "1 pestaña" : `${workspace.tabCount} pestañas`;
   const items = [
     ...(!workspace.current ? [{ label: "Mover pestaña actual aquí", icon: <PanelsTopLeft size={14} />, onSelect: onMove, disabled: busy }] : []),
@@ -122,7 +121,7 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
     {editing ? <InlineNameEditor label="Nombre del espacio" initialName={workspace.name} onSave={onSaveName} onClose={onStopEditing} /> :
       <NameButton data-result className="workspace-open" variant="ghost" fluidLabel disabled={busy}
         onClick={onOpen} onRename={canRename ? () => onEdit("rename") : undefined}
-        aria-label={`Abrir ${workspace.name}, ${state}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
+        aria-label={`Abrir ${workspace.name}, ${describeStatus(workspace)}, ${tabCount}`} aria-current={workspace.current ? "true" : undefined}>
         <span className="workspace-copy">
           <strong className="workspace-name" data-workspace-name title={`${workspace.name} · Doble clic para renombrar`}>
             <Highlight parts={match.name} />
@@ -131,9 +130,7 @@ function WorkspaceRow({ match, organization, editing, canRename, hasCurrent, bus
             {match.domains.map((parts) => <span key={parts.map((part) => part.text).join("")}><Highlight parts={parts} /></span>)}
           </span>}
         </span>
-        <Badge className="workspace-status" size="sm" tone={workspace.current ? "success" : workspace.open ? "info" : "neutral"}>
-          {state}
-        </Badge>
+        <WorkspaceStatus workspace={workspace} />
       </NameButton>}
     {!editing && <Tooltip content="Ver pestañas" side="left">
       <Button className="workspace-meta" variant="ghost" size="sm" disabled={busy}
