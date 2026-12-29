@@ -1,7 +1,7 @@
 import { NAME_LIMIT, readWorkspace, signature } from "../workspace-model.js";
 import { readOrganization } from "./organization.js";
 import {
-  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, validId,
+  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, readRemoval, validId,
 } from "./revisions.js";
 
 export const DRIVE_SYNC_STATE = "driveSync";
@@ -27,6 +27,24 @@ export function newSyncState() {
   };
 }
 
+function readIds(ids = []) {
+  if (!Array.isArray(ids) || !ids.every(validId)) throw new Error("Invalid Next Desk device identifiers");
+  return ids;
+}
+
+function readRevision(revision = 0) {
+  if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid Next Desk document revision");
+  return revision;
+}
+
+/** Instalaciones dadas de baja, con la última revisión de su archivo que otra llegó a leer. */
+function readRetired(retired = []) {
+  if (!Array.isArray(retired) || !retired.every((entry) => validId(entry?.actor))) {
+    throw new Error("Invalid Next Desk retired devices");
+  }
+  return retired.map(({ actor, revision }) => ({ actor, revision: readRevision(revision) }));
+}
+
 /** Validates a device document before any of its contents can change local workspaces. */
 export function readSyncDocument(document) {
   if (document?.version !== SYNC_FORMAT_VERSION || !validId(document.actor) || !Array.isArray(document.records)) {
@@ -43,9 +61,14 @@ export function readSyncDocument(document) {
       id: record.id,
       clock: readClock(record.clock, document.actor),
       value: record.value === null ? null : readWorkspace(record.value, record.id),
+      ...readRemoval(record),
     };
   });
-  return { actor: document.actor, records, organization: readOrganization(document.organization, document.actor) };
+  return {
+    actor: document.actor, records, organization: readOrganization(document.organization, document.actor),
+    seenAt: Number.isSafeInteger(document.seenAt) && document.seenAt > 0 ? document.seenAt : 0,
+    revision: readRevision(document.revision), retired: readRetired(document.retired), deferred: readIds(document.deferred),
+  };
 }
 
 async function digest(text) {
@@ -60,7 +83,7 @@ function conflictIds(workspace) {
 }
 
 /** Las versiones hasta la 0.6.2 calculaban la huella con el orden de campos del documento. */
-async function wasObserved(observed, value) {
+export async function wasObserved(observed, value) {
   if (!observed) return false;
   if (observed.fingerprint === await digest(signature(value))) return true;
   if (!value) return false;
@@ -120,7 +143,7 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
     candidates.set(id, [...records, owned[id]]);
   }
 
-  let deferredCount = 0;
+  const deferred = [];
   let conflictCount = 0;
   for (const [id, records] of candidates) {
     const heads = getDistinctHeads(records);
@@ -157,7 +180,7 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
     const winningSignature = signature(winner.value);
     const unchanged = winningSignature === signature(current ?? null);
     if (openIds.has(id) && !unchanged) {
-      deferredCount += 1;
+      deferred.push(id);
       continue;
     }
     if (winner.value === null) local.delete(id);
@@ -165,5 +188,5 @@ export async function reconcileWorkspaces(state, workspaces, remoteDocuments, op
     observed[id] = { fingerprint: await digest(winningSignature), clock };
   }
 
-  return { workspaces: [...local.values()], observed, owned, deferredCount, conflictCount };
+  return { workspaces: [...local.values()], observed, owned, deferred, deferredCount: deferred.length, conflictCount };
 }

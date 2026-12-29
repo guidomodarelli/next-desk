@@ -6,7 +6,7 @@
 import { GENERAL_SECTION, INACTIVE_SECTION, orderedSections } from "../workspace-catalog.js";
 import { NAME_LIMIT, signature } from "../workspace-model.js";
 import {
-  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, validId,
+  addRecord, covers, getDistinctHeads, groupRecords, liveHeads, mergeClocks, readClock, readRemoval, validId,
 } from "./revisions.js";
 
 const ORDER_KEY = "order";
@@ -50,7 +50,7 @@ export function readOrganization(records = [], publisher) {
       throw new Error("Invalid Next Desk organization revision");
     }
     keys.add(record.id);
-    return { id: record.id, clock: readClock(record.clock, publisher), value: record.value };
+    return { id: record.id, clock: readClock(record.clock, publisher), value: record.value, ...readRemoval(record) };
   });
 }
 
@@ -90,6 +90,36 @@ function applyEntries(catalog, entries, workspaceIds) {
     sorts: withoutSections(catalog.sorts, removed),
     expanded: withoutSections(catalog.expanded, removed),
   };
+}
+
+/**
+ * Quita lo que ya no está en Drive cuando vuelve una instalación retirada.
+ * Conserva las secciones y ubicaciones que cambiaron sin llegar a subirse.
+ * @param {object | undefined} organization Revisiones conocidas, con `unsent` para las que no se subieron.
+ * @param {object} catalog Catálogo local.
+ * @param {object[]} documents Documentos vigentes de las demás instalaciones.
+ * @param {Set<string>} workspaceIds Espacios que conserva esta instalación.
+ * @returns {{catalog: object, organization: object}} Catálogo y revisiones para volver a combinar.
+ */
+export function dropAbsentEntries(organization, catalog, documents, workspaceIds) {
+  const known = organization?.observed ?? {};
+  const unsent = new Set(organization?.unsent);
+  const remote = new Set(documents.flatMap((document) => document.organization.map(({ id }) => id)));
+  const before = catalogEntries(catalog);
+  const isPending = (key) => unsent.has(key) || !known[key] || signature(known[key].value) !== signature(before.get(key) ?? null);
+  const kept = applyEntries(catalog, new Map([...before].filter(([key]) =>
+    key === ORDER_KEY || remote.has(key) || isPending(key))), workspaceIds);
+  const after = catalogEntries(kept);
+  const observed = {};
+  for (const [key, entry] of Object.entries(known)) {
+    if (key === ORDER_KEY && !isPending(key)) {
+      // Quitar secciones cambia el orden, pero no es una elección que deba competir con la de Drive.
+      observed[key] = { ...entry, value: after.get(key) ?? null };
+    } else if (after.has(key) || (remote.has(key) && !before.has(key))) {
+      observed[key] = unsent.has(key) ? { ...entry, value: undefined } : entry;
+    }
+  }
+  return { catalog: kept, organization: { observed, owned: {}, unsent: [] } };
 }
 
 /**

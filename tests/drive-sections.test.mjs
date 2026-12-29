@@ -1,80 +1,6 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { cp, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { resolve } from "node:path";
 import { test } from "node:test";
-import { chromium } from "playwright";
-import { writeManifest } from "../scripts/manifest.mjs";
-
-const extension = resolve(import.meta.dirname, "../extension");
-
-/** Guarda en memoria los archivos de cada instalación con las rutas que usa el cliente de Drive. */
-async function startDrive(testContext) {
-  const files = new Map();
-  const server = createServer(async (request, response) => {
-    const url = new URL(request.url, "http://localhost");
-    const answer = (status, data) => {
-      response.writeHead(status, {
-        "Content-Type": "application/json", "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Headers": "*, Authorization", "Access-Control-Allow-Methods": "*",
-      });
-      response.end(JSON.stringify(data));
-    };
-    const chunks = [];
-    for await (const chunk of request) chunks.push(chunk);
-    const body = Buffer.concat(chunks).toString();
-    const id = url.pathname.split("/").at(-1);
-    if (request.method === "OPTIONS") return answer(200, {});
-    if (id === "about") return answer(200, { user: { permissionId: "account", emailAddress: "ana@example.com" } });
-    if (id === "generateIds") return answer(200, { ids: [crypto.randomUUID()] });
-    if (request.method === "POST") {
-      const parts = body.split("\r\n\r\n");
-      const metadata = JSON.parse(parts[1].split("\r\n")[0]);
-      files.set(metadata.id, { appProperties: metadata.appProperties, content: JSON.parse(parts[2].split("\r\n")[0]) });
-      return answer(200, { id: metadata.id });
-    }
-    if (request.method === "PATCH") {
-      files.get(id).content = JSON.parse(body);
-      return answer(200, { id });
-    }
-    if (id === "files") return answer(200, { files: [...files].map(([fileId, { appProperties }]) => ({ id: fileId, appProperties })) });
-    return files.has(id) ? answer(200, files.get(id).content) : answer(404, {});
-  });
-  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
-  testContext.after(() => { server.closeAllConnections(); server.close(); });
-  return `http://127.0.0.1:${server.address().port}`;
-}
-
-async function openInstallation(testContext, drive) {
-  const folder = await mkdtemp(resolve(tmpdir(), "next-desk-sections-sync-"));
-  const installation = resolve(folder, "extension");
-  await cp(extension, installation, { recursive: true });
-  await writeManifest(installation);
-  const context = await chromium.launchPersistentContext(resolve(folder, "profile"), {
-    channel: "chromium", headless: true, viewport: { width: 320, height: 640 },
-    args: [`--disable-extensions-except=${installation}`, `--load-extension=${installation}`],
-  });
-  testContext.after(async () => {
-    await context.close();
-    await rm(folder, { recursive: true, force: true });
-  });
-  context.setDefaultTimeout(6_000);
-  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
-  // Solo se reemplazan los bordes de Google: el consentimiento y el servidor de Drive.
-  await worker.evaluate((origin) => {
-    chrome.identity.getAuthToken = async () => ({ token: "token" });
-    const request = globalThis.fetch.bind(globalThis);
-    globalThis.fetch = (url, options) => {
-      const target = new URL(url);
-      return request(origin + target.pathname + target.search, options);
-    };
-  }, drive);
-  const panel = await context.newPage();
-  await panel.goto(new URL("panel.html", worker.url()).href);
-  const send = (message) => panel.evaluate((payload) => chrome.runtime.sendMessage(payload), message);
-  return { panel, send, stored: (key) => panel.evaluate(async (name) => (await chrome.storage.local.get(name))[name], key) };
-}
+import { openInstallation, startDrive } from "./drive-installation.mjs";
 
 test("otra instalación recibe las secciones y la ubicación de cada espacio", { timeout: 45_000 }, async (testContext) => {
   const drive = await startDrive(testContext);
@@ -108,4 +34,67 @@ test("otra instalación recibe las secciones y la ubicación de cada espacio", {
     assert.deepEqual((await installation.stored("workspaces")).map(({ name }) => name), ["Acme"]);
   }
   assert.deepEqual((await second.stored("driveSync")).owned, {});
+  assert.equal(drive.files.size, 2);
+});
+
+test("un equipo inactivo sale de Drive y al volver trae lo último sin perder lo que creó sin conexión", { timeout: 45_000 }, async (testContext) => {
+  const drive = await startDrive(testContext);
+  const [active, idle] = await Promise.all([openInstallation(testContext, drive), openInstallation(testContext, drive)]);
+  const space = (id, name) => ({ id, name, snapshot: { tabs: [], groups: [], activeIndex: 0 } });
+  const save = (installation, workspaces) => installation.panel.evaluate((value) => chrome.storage.local.set({ workspaces: value }), workspaces);
+  const names = async (installation) => (await installation.stored("workspaces")).map(({ name }) => name).sort();
+  await save(active, [space("acme", "Acme"), space("old", "Viejo")]);
+  await active.send({ type: "drive-connect" });
+  await idle.send({ type: "drive-connect" });
+  assert.deepEqual(await names(idle), ["Acme", "Viejo"]);
+
+  const idleActor = (await idle.stored("driveSync")).actor;
+  const [, idleFile] = [...drive.files].find(([, { appProperties }]) => appProperties.device === idleActor);
+  idleFile.modifiedTime = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+  await save(active, [space("acme", "Acme")]);
+  await active.send({ type: "drive-sync" });
+  assert.equal(drive.files.size, 1);
+
+  await save(idle, [...await idle.stored("workspaces"), space("offline", "Sin conexión")]);
+  assert.ok((await idle.send({ type: "drive-sync" })).result);
+  assert.deepEqual(await names(idle), ["Acme", "Sin conexión"]);
+  assert.notEqual((await idle.stored("driveSync")).actor, idleActor);
+  await active.send({ type: "drive-sync" });
+  assert.deepEqual(await names(active), ["Acme", "Sin conexión"]);
+  assert.equal(drive.files.size, 2);
+});
+
+test("no borra el archivo de un equipo que volvió durante el retiro y publica el vencimiento de la última marca", { timeout: 45_000 }, async (testContext) => {
+  const drive = await startDrive(testContext);
+  const installation = await openInstallation(testContext, drive);
+  const weeksAgo = Date.now() - 20 * 24 * 60 * 60 * 1000;
+  await installation.panel.evaluate(() => chrome.storage.local.set({
+    workspaces: [{ id: "acme", name: "Acme", snapshot: { tabs: [], groups: [], activeIndex: 0 } }],
+  }));
+  await installation.send({ type: "drive-connect" });
+  const [[ownFile, own]] = drive.files;
+
+  drive.files.set("returning", {
+    appProperties: { kind: "next-desk-device-v1", device: "returning" }, modifiedTime: new Date(weeksAgo).toISOString(),
+    content: { version: 1, actor: "returning", records: [], seenAt: weeksAgo, revision: 1 },
+  });
+  drive.afterWrite = () => { drive.files.get("returning").modifiedTime = new Date().toISOString(); };
+  await installation.send({ type: "drive-sync" });
+  assert.deepEqual(own.content.retired, [{ actor: "returning", revision: 1 }]);
+  assert.ok(drive.files.has("returning"));
+  drive.afterWrite = undefined;
+  drive.files.delete("returning");
+
+  await installation.panel.evaluate(() => chrome.storage.local.set({ workspaces: [] }));
+  await installation.send({ type: "drive-sync" });
+  await installation.send({ type: "drive-sync" });
+  assert.equal(own.content.records[0].value, null);
+  await installation.panel.evaluate(async (removedAt) => {
+    const { driveSync } = await chrome.storage.local.get("driveSync");
+    driveSync.owned.acme.removedAt = removedAt;
+    driveSync.observed.acme.removedAt = removedAt;
+    await chrome.storage.local.set({ driveSync });
+  }, weeksAgo);
+  assert.ok((await installation.send({ type: "drive-sync" })).result);
+  assert.deepEqual(drive.files.get(ownFile).content.records, []);
 });

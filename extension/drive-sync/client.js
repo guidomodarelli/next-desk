@@ -9,6 +9,7 @@ const DOCUMENT_LIMIT_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 12_000;
 const READ_BATCH_SIZE = 4;
 const AUTH_REQUIRED = 401;
+const NOT_FOUND = 404;
 const ALREADY_CREATED = 409;
 
 export class DriveRequestError extends Error {
@@ -37,7 +38,7 @@ export function openGoogleDrive(token, { fetcher = fetch } = {}) {
       if (response.status === allowedStatus) return null;
       const buffer = await response.arrayBuffer();
       if (buffer.byteLength > DOCUMENT_LIMIT_BYTES) throw new DriveRequestError(operation);
-      return JSON.parse(new TextDecoder().decode(buffer));
+      return buffer.byteLength ? JSON.parse(new TextDecoder().decode(buffer)) : null;
     } catch (error) {
       if (error instanceof DriveRequestError) throw error;
       throw new DriveRequestError(operation, undefined, error);
@@ -57,7 +58,7 @@ export function openGoogleDrive(token, { fetcher = fetch } = {}) {
       const page = await request("list devices", `${DRIVE_PATH}/files`, {
         spaces: APP_DATA_FOLDER,
         q: `appProperties has { key='kind' and value='${RECORD_KIND}' }`,
-        fields: "nextPageToken,files(id,appProperties,md5Checksum)",
+        fields: "nextPageToken,files(id,appProperties,md5Checksum,modifiedTime)",
         ...(pageToken && { pageToken }),
       });
       files.push(...page.files);
@@ -133,7 +134,14 @@ export function openGoogleDrive(token, { fetcher = fetch } = {}) {
     return { id: fileId };
   }
 
-  return { account, listDeviceFiles, readDeviceFile, readOtherDevices, allocateFileId, writeDeviceFile };
+  /** Otra instalación puede haber borrado antes el mismo archivo. */
+  async function deleteDeviceFile(fileId) {
+    await request("delete device", `${DRIVE_PATH}/files/${encodeURIComponent(fileId)}`, {}, { method: "DELETE" }, NOT_FOUND);
+  }
+
+  return {
+    account, listDeviceFiles, readDeviceFile, readOtherDevices, allocateFileId, writeDeviceFile, deleteDeviceFile,
+  };
 }
 
 export function isExpiredToken(error) {
