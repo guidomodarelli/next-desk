@@ -59,7 +59,7 @@ test("buscar, seleccionar todo y eliminar pide confirmación y conserva los espa
 
   await button("Eliminar los espacios seleccionados").click();
   await dialog.getByRole("button", { name: "Eliminar espacios" }).click();
-  await page.getByRole("toolbar").waitFor({ state: "detached" });
+  await page.locator(".workspace-selection").waitFor({ state: "detached" });
   assert.deepEqual((await stored()).workspaces.map(({ name }) => name), ["Trabajo", "Personal"]);
 });
 
@@ -75,7 +75,7 @@ test("mover varios los lleva juntos a la sección y Escape sale sin cambios", { 
   assert.deepEqual((await stored()).workspaceCatalog.placements, { "space-0": CLIENTS, "space-2": CLIENTS });
 
   await checkbox("Seleccionar Uno").press("Escape");
-  await page.getByRole("toolbar").waitFor({ state: "detached" });
+  await page.locator(".workspace-selection").waitFor({ state: "detached" });
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Más acciones para tus espacios");
   assert.equal((await stored()).workspaces.length, 3);
   assert.equal(await page.locator(`#section-${GENERAL_SECTION}`).getByRole("button", { name: /^Abrir / }).count(), 1);
@@ -103,7 +103,7 @@ test("eliminar un espacio abierto avisa y cierra solo su ventana", { timeout: 30
 
   await button("Eliminar los espacios seleccionados").click();
   await dialog.getByRole("button", { name: "Eliminar espacios" }).click();
-  await page.getByRole("toolbar").waitFor({ state: "detached" });
+  await page.locator(".workspace-selection").waitFor({ state: "detached" });
   assert.deepEqual((await stored()).workspaces.map(({ name }) => name), ["Otro"]);
   assert.equal(await page.evaluate(async (id) => (await chrome.windows.getAll()).some((window) => window.id === id), windowId), false);
 });
