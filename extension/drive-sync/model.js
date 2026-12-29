@@ -32,6 +32,19 @@ function readIds(ids = []) {
   return ids;
 }
 
+function readRevision(revision = 0) {
+  if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid Next Desk document revision");
+  return revision;
+}
+
+/** Instalaciones dadas de baja, con la última revisión de su archivo que otra llegó a leer. */
+function readRetired(retired = []) {
+  if (!Array.isArray(retired) || !retired.every((entry) => validId(entry?.actor))) {
+    throw new Error("Invalid Next Desk retired devices");
+  }
+  return retired.map(({ actor, revision }) => ({ actor, revision: readRevision(revision) }));
+}
+
 /** Validates a device document before any of its contents can change local workspaces. */
 export function readSyncDocument(document) {
   if (document?.version !== SYNC_FORMAT_VERSION || !validId(document.actor) || !Array.isArray(document.records)) {
@@ -54,7 +67,7 @@ export function readSyncDocument(document) {
   return {
     actor: document.actor, records, organization: readOrganization(document.organization, document.actor),
     seenAt: Number.isSafeInteger(document.seenAt) && document.seenAt > 0 ? document.seenAt : 0,
-    retired: readIds(document.retired), deferred: readIds(document.deferred),
+    revision: readRevision(document.revision), retired: readRetired(document.retired), deferred: readIds(document.deferred),
   };
 }
 

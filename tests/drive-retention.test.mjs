@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { newSyncState, readSyncDocument, SYNC_FORMAT_VERSION } from "../extension/drive-sync/model.js";
-import { confirmUpload, markUploaded, nextSignal, synchronizeDevices } from "../extension/drive-sync/retention.js";
+import { newSyncState, readSyncDocument } from "../extension/drive-sync/model.js";
+import { confirmUpload, createDocument, markUploaded, synchronizeDevices } from "../extension/drive-sync/retention.js";
 import { emptyCatalog } from "../extension/workspace-catalog.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -30,18 +30,15 @@ function createDrive() {
       const { state } = result;
       Object.assign(current, { state, workspaces: result.workspaces, catalog: result.catalog });
       if (failWrite) return;
-      const seenAt = nextSignal(state.seenAt, drive.time);
-      const json = JSON.stringify({
-        version: SYNC_FORMAT_VERSION, actor: state.actor, records: Object.values(state.owned),
-        organization: Object.values(state.organization.owned),
-        ...(!current.legacy && { seenAt, retired: state.retired, deferred: state.deferred }),
-      });
+      const document = createDocument(state, own && readSyncDocument(JSON.parse(own.json)), drive.time);
+      const { version, actor, records, organization } = document;
+      const json = JSON.stringify(current.legacy ? { version, actor, records, organization } : document);
       const fileId = own ? state.fileId : `file-${nextFile++}`;
       if (own?.json !== json) {
         drive.files.set(fileId, { json, modifiedAt: drive.time });
         drive.writes += 1;
       }
-      current.state = { ...markUploaded(state, drive.time), fileId, seenAt };
+      current.state = { ...markUploaded(state, document, drive.time), fileId };
       await beforeCleanup?.();
       result.inactive.forEach((file) => drive.files.delete(file.fileId));
     };
@@ -50,7 +47,7 @@ function createDrive() {
     return current;
   };
   drive.removals = () => [...drive.files.values()].flatMap(({ json }) => {
-    const { records, organization } = JSON.parse(json);
+    const { records, organization = [] } = JSON.parse(json);
     return [...records, ...organization].filter(({ value }) => value === null);
   });
   drive.pass = async (days, installations) => {
@@ -194,4 +191,35 @@ test("un espacio subido mientras otro equipo retira el archivo no se pierde", as
   await first.sync();
   assert.deepEqual(second.ids(), ["created", "kept", "removed"]);
   assert.deepEqual(first.ids(), second.ids());
+});
+
+test("lo que otro equipo ya leyó antes del retiro no revive aunque nunca se haya confirmado", async () => {
+  const drive = createDrive();
+  const [first, second] = await sharedSpaces(drive);
+  second.remove("removed");
+  await drive.pass(20, [second]);
+  assert.equal(drive.files.size, 1);
+  assert.deepEqual(drive.removals(), []);
+  await first.sync();
+  await second.sync();
+  assert.deepEqual(first.ids(), ["kept"]);
+  assert.deepEqual(second.ids(), ["kept"]);
+});
+
+test("una ubicación en una sección eliminada no impide retirar al equipo que la publicó", async () => {
+  const drive = createDrive();
+  const [first, second] = await sharedSpaces(drive);
+  first.catalog = { ...first.catalog, sections: [{ id: "clients", name: "Clientes" }] };
+  await first.sync();
+  await second.sync();
+  second.catalog = { ...second.catalog, placements: { kept: "clients" } };
+  first.catalog = { ...first.catalog, sections: [] };
+  await second.sync();
+  await first.sync();
+  await drive.pass(20, [first]);
+  assert.equal(drive.files.size, 1);
+  assert.deepEqual(drive.removals(), []);
+  await second.sync();
+  assert.deepEqual(second.catalog.sections, []);
+  assert.deepEqual(second.ids(), ["kept", "removed"]);
 });

@@ -76,11 +76,11 @@ test("no borra el archivo de un equipo que volvió durante el retiro y publica e
 
   drive.files.set("returning", {
     appProperties: { kind: "next-desk-device-v1", device: "returning" }, modifiedTime: new Date(weeksAgo).toISOString(),
-    content: { version: 1, actor: "returning", records: [], seenAt: weeksAgo },
+    content: { version: 1, actor: "returning", records: [], seenAt: weeksAgo, revision: 1 },
   });
   drive.afterWrite = () => { drive.files.get("returning").modifiedTime = new Date().toISOString(); };
   await installation.send({ type: "drive-sync" });
-  assert.deepEqual(own.content.retired, ["returning"]);
+  assert.deepEqual(own.content.retired, [{ actor: "returning", revision: 1 }]);
   assert.ok(drive.files.has("returning"));
   drive.afterWrite = undefined;
   drive.files.delete("returning");

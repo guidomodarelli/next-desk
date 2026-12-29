@@ -4,9 +4,9 @@ import { STORAGE_KEY, signature, WorkspaceError } from "../workspace-model.js";
 import { DriveRequestError, isExpiredToken, openGoogleDrive } from "./client.js";
 import { createLocalChangeSchedule } from "./local-changes.js";
 import {
-  DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState,
+  DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, newSyncState,
 } from "./model.js";
-import { confirmUpload, markUploaded, nextSignal, synchronizeDevices } from "./retention.js";
+import { confirmUpload, createDocument, markUploaded, synchronizeDevices } from "./retention.js";
 
 const SYNC_ALARM = "sync-google-drive";
 const SYNC_INTERVAL_MINUTES = 2;
@@ -154,24 +154,19 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
     });
 
     let state = reconciled.state;
-    const records = Object.values(state.owned);
-    const organization = Object.values(state.organization.owned);
-    const seenAt = nextSignal(state.seenAt);
-    const json = JSON.stringify({
-      version: SYNC_FORMAT_VERSION, actor: state.actor, records, ...(organization.length && { organization }),
-      seenAt, ...(state.retired.length && { retired: state.retired }), ...(state.deferred.length && { deferred: state.deferred }),
-    });
+    const document = createDocument(state, published);
+    const json = JSON.stringify(document);
     // Un equipo que solo recibió espacios también publica su archivo, para que los demás sepan que existe.
     const hasData = Object.keys(state.observed).length || Object.keys(state.organization.observed).length;
-    if ((hasData || published) && published?.json !== json) {
+    if ((hasData || published) && published?.revision !== document.revision) {
       const fileId = (removed ? null : ownId ?? state.fileId) ?? await drive.allocateFileId();
       const exists = Boolean(published);
       state = { ...state, fileId, fileCreated: exists };
       await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: state });
       await drive.writeDeviceFile(fileId, state.actor, json, exists);
-      state = { ...state, fileCreated: true, seenAt };
+      state = { ...state, fileCreated: true };
     }
-    state = markUploaded(state);
+    state = markUploaded(state, document);
     if (reconciled.inactive.length) {
       // Recién ahora el archivo propio tiene lo que publicaban los equipos inactivos.
       // Si uno volvió mientras tanto, su archivo cambió y se conserva.

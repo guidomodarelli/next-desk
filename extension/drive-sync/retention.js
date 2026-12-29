@@ -5,9 +5,10 @@
  * Las comparaciones entre instalaciones usan la hora de Drive, no la de cada equipo.
  * @module drive-sync/retention
  */
-import { reconcileWorkspaces, wasObserved } from "./model.js";
+import { reconcileWorkspaces, SYNC_FORMAT_VERSION, wasObserved } from "./model.js";
 import { dropAbsentEntries, reconcileOrganization } from "./organization.js";
 import { covers } from "./revisions.js";
+import { signature } from "../workspace-model.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INACTIVE_MS = 7 * DAY_MS;
@@ -17,8 +18,28 @@ const ACKNOWLEDGED_MS = 2 * DAY_MS;
 const CONFIRMED_MS = 60 * 1000;
 
 /** Renueva una vez por día la señal que distingue a una instalación activa sin cambios. */
-export function nextSignal(seenAt, now = Date.now()) {
+function nextSignal(seenAt, now) {
   return seenAt && now >= seenAt && now - seenAt < DAY_MS ? seenAt : now;
+}
+
+/**
+ * Arma el documento de esta instalación. Sin cambios ni señal pendiente, es igual al publicado.
+ * Cada escritura aumenta `revision`, para que una baja indique hasta dónde se leyó el archivo.
+ */
+export function createDocument(state, published, now = Date.now()) {
+  const organization = Object.values(state.organization.owned);
+  const content = {
+    version: SYNC_FORMAT_VERSION, actor: state.actor, records: Object.values(state.owned),
+    ...(organization.length && { organization }), seenAt: nextSignal(published?.seenAt, now),
+    ...(state.retired.length && { retired: state.retired }), ...(state.deferred.length && { deferred: state.deferred }),
+  };
+  const current = { ...content, revision: published?.revision ?? 0 };
+  return published && signature(comparable(current)) === signature(comparable(published))
+    ? current : { ...current, revision: Math.max(current.revision, state.revision ?? 0) + 1 };
+}
+
+function comparable({ actor, records, organization = [], seenAt, retired = [], deferred = [], revision }) {
+  return { actor, records, organization, seenAt, retired, deferred, revision };
 }
 
 function mapParts(state, update) {
@@ -26,22 +47,31 @@ function mapParts(state, update) {
 }
 
 /** Registra que los cambios se subieron, pero los recuerda hasta confirmar que el archivo sigue en Drive. */
-export function markUploaded(state, now = Date.now()) {
-  if (!state.unsent.length && !state.organization.unsent.length) return state;
+export function markUploaded(state, { revision }, now = Date.now()) {
+  if (!state.unsent.length && !state.organization.unsent.length) return { ...state, revision };
   return { ...mapParts(state, (part) => ({
-    ...part, unsent: [], unconfirmed: [...new Set([...part.unconfirmed ?? [], ...part.unsent])],
-  })), uploadedAt: now };
+    ...part, unsent: [], unconfirmed: { ...part.unconfirmed, ...Object.fromEntries(part.unsent.map((id) => [id, revision])) },
+  })), revision, uploadedAt: now };
 }
 
 /** Olvida los cambios subidos cuando su archivo permaneció en Drive. */
 export function confirmUpload(state, published, now = Date.now()) {
   if (!published || Math.abs(now - (state.uploadedAt ?? 0)) < CONFIRMED_MS) return state;
-  return mapParts(state, (part) => ({ ...part, unconfirmed: [] }));
+  return mapParts(state, (part) => ({ ...part, unconfirmed: {} }));
 }
 
-/** Cambios locales que Drive podría no tener. */
-function pendingIds(part) {
-  return [...part?.unsent ?? [], ...part?.unconfirmed ?? []];
+/** Cambios locales que ningún equipo llegó a leer antes de retirar el archivo. */
+function pendingIds(part, absorbedRevision) {
+  const unread = Object.entries(part?.unconfirmed ?? {}).filter(([, revision]) => revision > absorbedRevision);
+  return [...part?.unsent ?? [], ...unread.map(([id]) => id)];
+}
+
+/** Une las bajas que conoce cada equipo. */
+function mergeRetired(entries) {
+  const revisions = new Map();
+  for (const { actor, revision } of entries) revisions.set(actor, Math.max(revisions.get(actor) ?? 0, revision));
+  return [...revisions].map(([actor, revision]) => ({ actor, revision }))
+    .sort((first, second) => first.actor < second.actor ? -1 : 1);
 }
 
 function recordsById(documents, part) {
@@ -99,9 +129,9 @@ function settleRemovals(previous, { observed, owned }, isRemoved, devices, part,
  * Prepara una instalación retirada para tomar lo que hay en Drive.
  * Conserva los espacios abiertos y lo que se creó o cambió sin llegar a subirse.
  */
-async function rejoin(state, workspaces, catalog, documents, openIds) {
+async function rejoin(state, workspaces, catalog, documents, openIds, absorbedRevision) {
   const remoteIds = new Set(recordsById(documents, "records").keys());
-  const unsent = new Set(pendingIds(state));
+  const unsent = new Set(pendingIds(state, absorbedRevision));
   const observed = {};
   const kept = [];
   for (const workspace of workspaces) {
@@ -115,11 +145,11 @@ async function rejoin(state, workspaces, catalog, documents, openIds) {
     // Sin huella, la reconciliación vuelve a publicar el cambio que no se había subido.
     observed[id] = unsent.has(id) ? { ...entry, fingerprint: "" } : entry;
   }
-  const organized = dropAbsentEntries({ ...state.organization, unsent: pendingIds(state.organization) }, catalog, documents, keptIds);
+  const organized = dropAbsentEntries({ ...state.organization, unsent: pendingIds(state.organization, absorbedRevision) }, catalog, documents, keptIds);
   return {
     workspaces: kept, catalog: organized.catalog,
     state: {
-      ...state, actor: crypto.randomUUID(), fileId: null, fileCreated: false, observed, owned: {}, unsent: [], unconfirmed: [],
+      ...state, actor: crypto.randomUUID(), fileId: null, fileCreated: false, observed, owned: {}, unsent: [], unconfirmed: {}, revision: 0,
       organization: organized.organization,
     },
   };
@@ -138,8 +168,9 @@ function isAbsorbed(document, { observed, organization, workspaces }) {
   const known = (entries, record) => entries[record.id] && covers(entries[record.id].clock, record.clock);
   return document.records.every((record) => known(observed, record)) &&
     document.organization.every((record) => known(organization.observed, record) ||
-      // La ubicación de un espacio que ya no existe no se aplica nunca.
-      (record.id.startsWith("placement:") && !ids.has(record.id.slice("placement:".length))));
+      // Una ubicación no se aplica nunca si ya no existe el espacio o se eliminó la sección.
+      (record.id.startsWith("placement:") && (!ids.has(record.id.slice("placement:".length)) ||
+        organization.observed[`section:${record.value}`]?.value === null)));
 }
 
 /**
@@ -158,8 +189,10 @@ function isAbsorbed(document, { observed, organization, workspaces }) {
 export async function synchronizeDevices({ state, workspaces, catalog, devices, openIds, published, now }) {
   const documents = devices.map(({ document }) => document);
   let current = { state, workspaces, catalog };
-  if (!published && documents.some(({ retired }) => retired.includes(state.actor))) {
-    current = await rejoin(state, workspaces, catalog, documents, openIds);
+  const retired = mergeRetired([...state.retired ?? [], ...documents.flatMap((document) => document.retired)]);
+  const departure = retired.find((entry) => entry.actor === state.actor);
+  if (!published && departure) {
+    current = await rejoin(state, workspaces, catalog, documents, openIds, departure.revision);
   }
   const { actor } = current.state;
 
@@ -200,9 +233,9 @@ export async function synchronizeDevices({ state, workspaces, catalog, devices, 
         ...settleRemovals(base.organization, merged.organization,
           (key) => merged.organization.observed[key].value === null, available, "organization", actor, now),
       },
-      retired: [...new Set([
-        ...state.retired ?? [], ...documents.flatMap(({ retired }) => retired), ...inactive.map(({ document }) => document.actor),
-      ])].sort(),
+      retired: mergeRetired([
+        ...retired, ...inactive.map(({ document }) => ({ actor: document.actor, revision: document.revision })),
+      ]),
     },
   };
 }
