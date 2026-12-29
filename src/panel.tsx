@@ -23,6 +23,7 @@ import { InlineNameEditor } from "./inline-name-editor";
 import { NameButton, RENAME_SHORTCUT_LABEL } from "./name-button";
 import { WorkspaceDetails } from "./workspace-details";
 import { Highlight, WorkspaceBrowser, sectionButton } from "./workspace-browser";
+import { countSpaces } from "./workspace-selection";
 import { SearchField } from "./reui/search-field/search-field";
 import { navigateResults } from "./result-navigation";
 import { indexWorkspaces, searchWorkspaces } from "./workspace-search";
@@ -34,7 +35,8 @@ import { GENERAL_SECTION } from "../extension/workspace-catalog.js";
 
 type EditorState =
   | { type: "link"; workspace: Workspace }
-  | { type: "remove"; workspace: Workspace; confirmation: RemovalConfirmation };
+  | { type: "remove"; workspace: Workspace; confirmation: RemovalConfirmation }
+  | { type: "remove-many"; workspaces: Workspace[]; confirmations: Record<string, RemovalConfirmation> };
 
 type RemovalConfirmation =
   | { kind: "saved" }
@@ -67,6 +69,7 @@ interface WorkspaceDraft {
 const DIALOG_TITLE = {
   link: "Vincular esta ventana",
   remove: "Eliminar espacio",
+  "remove-many": "Eliminar espacios",
 };
 
 const DIALOG_SUCCESS = {
@@ -153,6 +156,15 @@ function removalDescription(name: string, confirmation: RemovalConfirmation) {
   return `Tenés ${tabs} en «${name}». Si eliminás el espacio, se cerrarán junto con la ventana. ¿Querés continuar?`;
 }
 
+function bulkRemovalDescription(confirmations: Record<string, RemovalConfirmation>) {
+  const windows = Object.values(confirmations).filter((confirmation) => confirmation.kind === "window");
+  const tabs = windows.reduce((total, { tabIds }) => total + tabIds.length, 0);
+  const summary = `Vas a eliminar ${countSpaces(Object.keys(confirmations).length)}.`;
+  if (!windows.length) return summary;
+  const closing = windows.length === 1 ? "Hay 1 abierto: se cerrará su ventana" : `Hay ${windows.length} abiertos: se cerrarán sus ventanas`;
+  return `${summary} ${closing} con ${tabs === 1 ? "1 pestaña" : `${tabs} pestañas`}.`;
+}
+
 function WorkspaceDialog({ selection, open, busy, message, onDismiss, onSubmit, restoreFocus }: {
   selection: EditorState;
   open: boolean;
@@ -163,7 +175,9 @@ function WorkspaceDialog({ selection, open, busy, message, onDismiss, onSubmit, 
   restoreFocus: (event: Event) => void;
 }) {
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const description = selection.type === "link"
+  const removing = selection.type !== "link";
+  const closesWindow = selection.type === "remove" && selection.confirmation.kind === "window";
+  const description = selection.type === "remove-many" ? bulkRemovalDescription(selection.confirmations) : selection.type === "link"
     ? `Las pestañas de esta ventana reemplazarán la copia guardada de «${selection.workspace.name}».`
     : removalDescription(selection.workspace.name, selection.confirmation);
 
@@ -181,11 +195,13 @@ function WorkspaceDialog({ selection, open, busy, message, onDismiss, onSubmit, 
       }}>
       <form className="dialog-form" onSubmit={submit} aria-busy={busy}>
         {message && <Alert tone="danger" title={message} />}
+        {selection.type === "remove-many" && <ul className="removal-list" aria-label="Espacios que se van a eliminar" tabIndex={0}>
+          {selection.workspaces.map((workspace) => <li key={workspace.id}>{workspace.name}</li>)}
+        </ul>}
         <div className="dialog-actions">
           <DialogClose asChild><Button ref={cancelButton} type="button" variant="secondary" disabled={busy}>Cancelar</Button></DialogClose>
-          <Button type="submit" variant={selection.type === "remove" ? "danger" : "primary"} loading={busy}>
-            {selection.type === "remove" && selection.confirmation.kind === "window"
-              ? "Eliminar y cerrar ventana" : DIALOG_TITLE[selection.type]}
+          <Button type="submit" variant={removing ? "danger" : "primary"} loading={busy}>
+            {closesWindow ? "Eliminar y cerrar ventana" : DIALOG_TITLE[selection.type]}
           </Button>
         </div>
       </form>
@@ -418,6 +434,10 @@ function Panel() {
 
   async function submitDialog() {
     const selection = dialog?.selection;
+    if (selection?.type === "remove-many") {
+      await removeWorkspaces(selection.workspaces, selection.confirmations);
+      return;
+    }
     if (selection?.type !== "remove" && selection?.type !== "link") return;
     if (selection.type === "remove") {
       await removeWorkspace(selection.workspace, selection.confirmation);
@@ -485,6 +505,23 @@ function Panel() {
         },
       },
     );
+  }
+
+  function removeWorkspaces(selected: Workspace[], confirmations?: Record<string, RemovalConfirmation>) {
+    return perform(async () => {
+      const result = await request<{ confirmations?: Record<string, RemovalConfirmation>; removed: number; kept: string[] }>(
+        MESSAGE.REMOVE_MANY, { ids: selected.map(({ id }) => id), confirmations });
+      const kept = result.kept?.length;
+      return { ...result, warning: kept ? `Se eliminaron ${result.removed} de ${result.removed + kept}. ` +
+        `${kept === 1 ? "El otro cambió o no se pudo cerrar" : "Los demás cambiaron o no se pudieron cerrar"}. Revisá la selección.` : undefined };
+    }, (result) => result.confirmations ? undefined : result.removed === 1 ? "Se eliminó 1 espacio." : `Se eliminaron ${result.removed} espacios.`, {
+      inDialog: Boolean(confirmations),
+      afterSuccess: (result) => {
+        if (!result.confirmations) closeDialog();
+        else openDialog({ type: "remove-many", confirmations: result.confirmations,
+          workspaces: selected.filter(({ id }) => result.confirmations && Object.hasOwn(result.confirmations, id)) });
+      },
+    });
   }
 
   function workspaceAction(type: "open" | "move" | "recover", workspace: Workspace, payload: Record<string, unknown> = {}, inDialog = false) {
@@ -567,6 +604,10 @@ function Panel() {
       createInSection={(sectionId, capture) => void startWorkspaceDraft(capture, sectionId)}
       canCapture={!hasCurrent}
       editingId={editingId} searchReset={searchReset} openWorkspace={(workspace) => void workspaceAction("open", workspace)}
+      removeSelected={(selected, trigger) => {
+        returnFocus.current = trigger;
+        void removeWorkspaces(selected);
+      }}
       changeCatalog={changeCatalog} organize={(command, message) => void perform(() => changeCatalog(command), () => message)}
       renderRow={(match, organization) => {
         const { workspace } = match;
@@ -667,7 +708,7 @@ function Panel() {
       <WorkspaceDetails key={dialog.version} workspace={dialog.selection.workspace} request={request}
         timestamps={catalog.activity[dialog.selection.workspace.id]} open={dialog.open}
         onDismiss={closeDialog} restoreFocus={restoreFocus} />}
-    {dialog && (dialog.selection.type === "link" || dialog.selection.type === "remove") &&
+    {dialog && (dialog.selection.type === "link" || dialog.selection.type === "remove" || dialog.selection.type === "remove-many") &&
       <WorkspaceDialog key={dialog.version} selection={dialog.selection} open={dialog.open} busy={busy}
         message={dialogError} onDismiss={closeDialog} restoreFocus={restoreFocus}
         onSubmit={submitDialog} />}

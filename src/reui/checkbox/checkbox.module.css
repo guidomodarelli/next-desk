@@ -1,0 +1,19 @@
+.checkbox {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  padding: 0;
+  border: 1px solid var(--text-muted);
+  border-radius: .25rem;
+  background: transparent;
+  color: var(--background);
+}
+.checkbox:is([data-state="checked"], [data-state="indeterminate"]) {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+.checkbox:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.checkbox:disabled { opacity: .5; }
+.indicator { display: grid; place-items: center; }

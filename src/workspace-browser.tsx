@@ -1,8 +1,8 @@
-import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState } from "react";
+import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import {
   ArrowDown, ArrowDownAZ, ArrowDownWideNarrow, ArrowUp, Check, ChevronRight, CircleDot, Clock, Ellipsis,
-  FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListFilter, ListOrdered, PanelsTopLeft, Pencil, Plus, SearchX, X,
+  FolderInput, FolderMinus, FolderOpen, FolderPlus, History, ListChecks, ListFilter, ListOrdered, PanelsTopLeft, Pencil, Plus, SearchX, X,
 } from "lucide-react";
 import { AccordionGroup, AccordionSection } from "./reui/accordion/accordion";
 import { Button } from "./reui/button/button";
@@ -17,6 +17,7 @@ import { NAME_LIMIT } from "../extension/workspace-model.js";
 import { navigateResults } from "./result-navigation";
 import { InlineNameEditor } from "./inline-name-editor";
 import { NameButton } from "./name-button";
+import { SelectableRow, SelectionToolbar, countSpaces } from "./workspace-selection";
 import { DraggableSection, DraggableWorkspace, useWorkspaceDrag } from "./workspace-drag";
 import { indexWorkspaces, searchWorkspaces, sortWorkspaceMatches, workspaceSection } from "./workspace-search";
 import type { TextPart, WorkspaceFilter, WorkspaceMatch } from "./workspace-search";
@@ -63,6 +64,7 @@ interface WorkspaceBrowserProps {
   openWorkspace: (workspace: Workspace) => void;
   changeCatalog: (command: Command) => Promise<void>;
   organize: (command: Command, message?: string) => void;
+  removeSelected: (workspaces: Workspace[], trigger: HTMLButtonElement) => void;
   renderRow: (match: WorkspaceMatch, actions: DropdownItem[]) => ReactNode;
 }
 
@@ -96,7 +98,7 @@ function isEditableTarget(target: EventTarget | null) {
 
 /** Al anticipar un plegado se reutilizan las filas y los menús de las demás secciones. */
 const WorkspaceSectionRows = memo(function WorkspaceSectionRows({
-  members, sectionId, groups, catalog, searching, filtering, draggingEnabled, busy, organize, renderRow,
+  members, sectionId, groups, catalog, searching, filtering, draggingEnabled, busy, organize, renderRow, selection, toggleSelected,
 }: Pick<WorkspaceBrowserProps, "catalog" | "busy" | "organize" | "renderRow"> & {
   members: WorkspaceMatch[];
   sectionId: string;
@@ -104,10 +106,22 @@ const WorkspaceSectionRows = memo(function WorkspaceSectionRows({
   searching: boolean;
   filtering: boolean;
   draggingEnabled: boolean;
+  selection: ReadonlySet<string> | null;
+  toggleSelected: (id: string) => void;
 }) {
   const entries = sortWorkspaceMatches(members, catalog, sectionId, searching);
   const sort = catalog.sorts[sectionId] ?? CATALOG_SORT.MANUAL;
   const ids = entries.map((entry) => entry.workspace.id);
+  if (selection) return entries.map(({ workspace, name, domains }) => <li key={workspace.id} id={workspace.id}>
+    <SelectableRow workspace={workspace} checked={selection.has(workspace.id)} disabled={busy} onToggle={() => toggleSelected(workspace.id)}>
+      <span className="workspace-copy">
+        <strong className="workspace-name" title={workspace.name}><Highlight parts={name} /></strong>
+        {domains.length > 0 && <span className="workspace-domains">
+          {domains.map((parts) => <span key={parts.map((part) => part.text).join("")}><Highlight parts={parts} /></span>)}
+        </span>}
+      </span>
+    </SelectableRow>
+  </li>);
   return entries.map((match, index) => {
     const assigned = catalog.placements[match.workspace.id] ?? GENERAL_SECTION;
     const rowActions: DropdownItem[] = [];
@@ -140,7 +154,7 @@ const WorkspaceSectionRows = memo(function WorkspaceSectionRows({
 
 export function WorkspaceBrowser({
   workspaces, catalog, loading, listError, busy, editingId, workspaceDraft, searchReset,
-  createFromSearch, createInSection, canCapture, openWorkspace, changeCatalog, organize, renderRow,
+  createFromSearch, createInSection, canCapture, openWorkspace, changeCatalog, organize, removeSelected, renderRow,
 }: WorkspaceBrowserProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<WorkspaceFilter>("all");
@@ -148,6 +162,8 @@ export function WorkspaceBrowser({
   const [expansion, previewExpansion] = useOptimistic(catalog.expanded ?? {},
     (current: Record<string, boolean>, change: { id: string; open: boolean }) => ({ ...current, [change.id]: change.open }));
   const [now, setNow] = useState(Date.now);
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
+  const headingActions = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const newSectionButton = useRef<HTMLButtonElement>(null);
@@ -187,7 +203,7 @@ export function WorkspaceBrowser({
   const matches = useMemo(() => searchWorkspaces(index, query, filter), [index, query, filter]);
   const searching = query.trim().length > 0;
   const filtering = searching || filter !== "all";
-  const draggingEnabled = !filtering && !busy && !loading && !editingId && !workspaceDraft && !sectionEditor;
+  const draggingEnabled = !filtering && !busy && !loading && !editingId && !workspaceDraft && !sectionEditor && !selection;
   useWorkspaceDrag(draggingEnabled, organize);
   const groups = useMemo(() => [
     ...orderedSections(catalog.sections, catalog.generalIndex),
@@ -234,6 +250,36 @@ export function WorkspaceBrowser({
     return bySection;
   }, [matches, editing, memberSection]);
 
+  const selected = selection ? workspaces.filter(({ id }) => selection.has(id)) : [];
+  const visibleIds = matches.map(({ workspace }) => workspace.id);
+  const visibleSelected = visibleIds.filter((id) => selection?.has(id)).length;
+  const visibleChecked = visibleSelected === 0 ? false : visibleSelected === visibleIds.length || "indeterminate";
+  const toggleSelected = useCallback((id: string) => setSelection((current) => {
+    const next = new Set(current);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
+
+  function toggleVisible() {
+    const next = new Set(selection);
+    for (const id of visibleIds) {
+      if (visibleChecked === true) next.delete(id);
+      else next.add(id);
+    }
+    setSelection(next);
+  }
+
+  function closeSelection() {
+    setSelection(null);
+    requestAnimationFrame(() => headingActions.current?.querySelector<HTMLButtonElement>("[aria-haspopup=menu]")?.focus());
+  }
+
+  // Al eliminar todos los elegidos no queda nada por hacer en este modo.
+  const selectionGone = Boolean(selection?.size) && !selected.length;
+  useEffect(() => {
+    if (selectionGone) setSelection(null);
+  }, [selectionGone]);
+
   function searchKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape" && query) {
@@ -267,7 +313,7 @@ export function WorkspaceBrowser({
     const editingSection = sectionEditor && sectionEditor !== "new" && sectionEditor.id === section.id;
     const showDraft = section.id === workspaceDraft?.sectionId;
     if (!members.length && !editingSection && !showDraft && (filtering || section.id === INACTIVE_SECTION)) return null;
-    const canCreate = !busy && !editingId && !workspaceDraft && !sectionEditor;
+    const canCreate = !busy && !editingId && !workspaceDraft && !sectionEditor && !selection;
     const inactive = section.id === INACTIVE_SECTION;
     const label = inactive ? `Sin actividad. Sin cambios en ${INACTIVITY_DAYS} días` : section.name;
 
@@ -309,6 +355,7 @@ export function WorkspaceBrowser({
         missingTarget ? "Se disolvió la sección. Copiá el nombre y cancelá para elegir otro destino." : undefined,
       )}</li>}
       {open && members.length > 0 && <WorkspaceSectionRows sectionId={section.id} members={members}
+        selection={selection} toggleSelected={toggleSelected}
         catalog={catalog} groups={groups} searching={searching} filtering={filtering} draggingEnabled={draggingEnabled}
         busy={busy} organize={organize} renderRow={renderRow} />}
     </ul> : <p className="workspace-search-note">Creá un espacio o arrastrá uno acá.</p>;
@@ -356,11 +403,18 @@ export function WorkspaceBrowser({
   const countMessage = matches.length === 1 ? "1 espacio encontrado" : `${matches.length} espacios encontrados`;
 
   return <section className="workspace-section" aria-labelledby="workspaces-heading"
-    onKeyDown={(event) => navigateResults(event, search.current, results.current)}>
+    onKeyDown={(event) => {
+      if (selection && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing &&
+        event.currentTarget.contains(event.target as Node)) {
+        event.preventDefault();
+        closeSelection();
+      } else navigateResults(event, search.current, results.current);
+    }}>
     <div className="workspace-group-heading">
       <h1 id="workspaces-heading">Tus espacios</h1>
+      <div className="workspace-heading-actions" ref={headingActions}>
       <Tooltip content="Nueva sección" side="left">
-        <Button ref={newSectionButton} size="icon" variant="ghost" disabled={busy || Boolean(editingId || workspaceDraft)}
+        <Button ref={newSectionButton} size="icon" variant="ghost" disabled={busy || Boolean(editingId || workspaceDraft || selection)}
           type="button" aria-label="Nueva sección" onClick={() => {
             sectionFocus.current = "new";
             setQuery("");
@@ -370,6 +424,14 @@ export function WorkspaceBrowser({
           <FolderPlus size={17} aria-hidden="true" />
         </Button>
       </Tooltip>
+      {workspaces.length > 0 && !selection && <DropdownMenu label="Más acciones" accessibleLabel="Más acciones para tus espacios"
+        iconOnly icon={<Ellipsis size={16} />} disabled={busy || Boolean(editingId || workspaceDraft || sectionEditor)}
+        items={[{ label: "Seleccionar espacios", icon: <ListChecks size={14} />, onSelect: () => setSelection(new Set()) }]}
+        onCloseAutoFocus={(event) => {
+          const first = document.querySelector<HTMLElement>(".workspace-selection button");
+          if (first) { event.preventDefault(); first.focus(); }
+        }} />}
+      </div>
     </div>
     {sectionEditor === "new" && <InlineNameEditor creating label="Nombre de la sección" initialName=""
       onSave={(name) => changeCatalog({ action: CATALOG_ACTION.ADD_SECTION, name })} onClose={closeSectionEditor} />}
@@ -391,6 +453,14 @@ export function WorkspaceBrowser({
         </Button>}
       </div>
     </>}
+    {selection && <SelectionToolbar count={selected.length} visibleChecked={visibleChecked} disabled={busy}
+      destinations={groups.filter(({ id }) => id !== INACTIVE_SECTION)} onToggleVisible={toggleVisible} onClose={closeSelection}
+      onRemove={(trigger) => removeSelected(selected, trigger)}
+      onMove={(sectionId) => {
+        const target = groups.find(({ id }) => id === sectionId)?.name;
+        organize({ action: CATALOG_ACTION.ASSIGN_MANY, ids: selected.map(({ id }) => id), sectionId },
+          `${countSpaces(selected.length)} en ${target}.`);
+      }} />}
     {loading ? <Skeleton label="Cargando espacios" lines={2} />
       : workspaces.length === 0 && !listError && !catalog.sections.length && !filtering && !workspaceDraft
         ? <EmptyState title="Todavía no hay espacios" description="Creá un espacio para volver a tus pestañas desde este panel."

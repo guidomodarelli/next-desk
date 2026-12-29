@@ -19,6 +19,7 @@ export const MESSAGE = Object.freeze({
   RENAME: "rename",
   LINK: "link",
   REMOVE: "remove",
+  REMOVE_MANY: "remove-many",
   MOVE: "move",
   TAKE_MOVE_REQUEST: "take-move-request",
   RECOVER: "recover",

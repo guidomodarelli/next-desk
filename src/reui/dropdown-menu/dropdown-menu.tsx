@@ -9,6 +9,8 @@ import { Tooltip } from "../tooltip/tooltip";
 import styles from "./dropdown-menu.module.css";
 
 export interface DropdownItem {
+  /** Distingue acciones con el mismo texto, por ejemplo dos secciones homónimas. */
+  id?: string;
   label: string;
   onSelect?: () => void;
   disabled?: boolean;
@@ -63,7 +65,7 @@ export function DropdownMenu({ label, accessibleLabel, iconOnly, items, icon, va
           }
         }}>
         {active?.level ? <CascaderPanel level={active.level} label={active.label} onBack={back} /> :
-        items.map((item) => <Fragment key={item.label}>
+        items.map((item) => <Fragment key={item.id ?? item.label}>
           {item.separatorBefore && <Primitive.Separator className={styles.separator} />}
           {item.level ? <Primitive.Item ref={branchTrigger} className={styles.item} disabled={item.disabled}
             aria-haspopup="menu" onSelect={(event) => { event.preventDefault(); setBranch(item.label); }}
