@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { FolderInput, Trash2, X } from "lucide-react";
-import { Badge } from "./reui/badge/badge";
 import { Button } from "./reui/button/button";
 import { Checkbox } from "./reui/checkbox/checkbox";
 import { DropdownMenu } from "./reui/dropdown-menu/dropdown-menu";
 import { Tooltip } from "./reui/tooltip/tooltip";
 import type { Workspace } from "./use-workspaces";
+import { WorkspaceStatus } from "./workspace-status";
 
 export function countSpaces(count: number) {
   return count === 1 ? "1 espacio" : `${count} espacios`;
@@ -26,9 +26,7 @@ export function SelectableRow({ workspace, checked, disabled, onToggle, children
     <Checkbox data-result checked={checked} disabled={disabled} onCheckedChange={onToggle}
       aria-label={`Seleccionar ${workspace.name}`} />
     {children}
-    {workspace.open && <Badge size="sm" tone={workspace.current ? "success" : "info"}>
-      {workspace.current ? "Esta ventana" : "Abierto"}
-    </Badge>}
+    <WorkspaceStatus workspace={workspace} />
   </label>;
 }
 

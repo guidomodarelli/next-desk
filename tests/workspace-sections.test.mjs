@@ -276,7 +276,7 @@ test("una sección plegada admite arrastre, cambio de nombre y disolución sin p
   const toggle = button("Clientes");
   await toggle.press("Space");
   const row = button(/^Abrir Librería,/);
-  await row.getByText("Guardado").dragTo(toggle);
+  await row.getByText("Librería").dragTo(toggle);
   await row.waitFor({ state: "hidden" });
   assert.equal(await toggle.getAttribute("aria-description"), "1 espacio");
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");

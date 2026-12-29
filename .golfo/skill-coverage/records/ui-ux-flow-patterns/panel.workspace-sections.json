@@ -1,5 +1,484 @@
 {
-  "latest": null,
+  "latest": {
+    "baseline": {
+      "analyzer": "file-level/1",
+      "branch": "feature/indicador-estado-espacio",
+      "commit": "763118a2885131b59fcdf7a573573c08e7c3c61f",
+      "files": {
+        "src/workspace-browser.tsx": "e5ed9c61157d885c",
+        "src/panel.tsx": "287493f7c11afa5a",
+        "extension/worker.js": "1a0c9064a4db813a",
+        "extension/workspace-catalog.js": "fb2cd68ff4e4c037",
+        "src/reui/accordion/accordion.tsx": "f13e96e908a286c1",
+        "src/reui/button/button.tsx": "3762d12acbdf25c9",
+        "src/reui/dropdown-menu/dropdown-menu.tsx": "3bdf2c2458d56b92",
+        "src/reui/empty-state/empty-state.tsx": "c3159f8e66868702",
+        "src/reui/search-field/search-field.tsx": "c107f44e4346b5ad",
+        "src/reui/skeleton/skeleton.tsx": "22727c86613f6e15",
+        "src/reui/sonner/sonner.tsx": "6fb5156a8d41a9e6",
+        "src/reui/tooltip/tooltip.tsx": "8650f6b8b2a0836a",
+        "extension/workspace-model.js": "b0e8e31fdb7d73e3",
+        "src/result-navigation.ts": "7a84dca6d07a079b",
+        "src/inline-name-editor.tsx": "285a3c1708c88a0f",
+        "src/name-button.tsx": "488b31fa1c3b78cc",
+        "src/workspace-selection.tsx": "e93473091baaf6f4",
+        "src/workspace-drag.tsx": "e0665d51d40b967d",
+        "src/workspace-search.ts": "e6b915afee19e89e",
+        "src/use-workspaces.ts": "86648e4a827b5cf9",
+        "src/reui/alert/alert.tsx": "6fbc9092fa023ade",
+        "src/reui/dialog/dialog.tsx": "ae97bd0510f42943",
+        "src/reui/file-dropzone/file-dropzone.tsx": "7c6a6d6b762b749d",
+        "src/reui/kbd/kbd.tsx": "15533a83b1e84bdc",
+        "src/reui/popover/popover.tsx": "2569db6b7f09cfec",
+        "src/reui/split-button/split-button.tsx": "e9d3092e071b5960",
+        "src/drive-sync-controls.tsx": "43f08995c15cf105",
+        "src/workspace-details.tsx": "d44ec01e1323e4a2",
+        "src/workspace-status.tsx": "cb0c91ed95d5361f",
+        "src/reui/theme.css": "edfd634d3c892093",
+        "src/panel.css": "5180d13d276f5c4f",
+        "extension/drive-sync/controller.js": "896e22cf0f65a3c0",
+        "extension/workspace-recovery.js": "55c8519adfd97293",
+        "extension/workspace-reload.js": "877c0e1e0ce2ff6b",
+        "extension/workspace-merge.js": "d6eb82c062760e92",
+        "extension/workspace-removal.js": "fed5234599a76d7c",
+        "extension/workspace-tab.js": "312d85820d59c63a",
+        "src/reui/accordion/accordion.module.css": "5bdd64ec6b5ae809",
+        "src/reui/button/button.module.css": "ef24fb8035b6f533",
+        "src/reui/cascader/cascader.tsx": "82e8cb56b5799387",
+        "src/reui/dropdown-menu/dropdown-menu.module.css": "fae27cfb6dffd7fb",
+        "src/reui/empty-state/empty-state.module.css": "079d7d3ae5ccc72e",
+        "src/reui/search-field/search-field.module.css": "6424abc2d67985de",
+        "src/reui/skeleton/skeleton.module.css": "588784396c9ca6ad",
+        "src/reui/sonner/sonner.module.css": "bf1667ffd3363385",
+        "src/reui/tooltip/tooltip.module.css": "05b1edc01473114b",
+        "src/reui/input/input.tsx": "6934bc2b85c3c9a5",
+        "src/reui/checkbox/checkbox.tsx": "42e8e1e291680f16",
+        "src/fold.ts": "a84eb3b2ca969b8b",
+        "src/reui/alert/alert.module.css": "7ca8345ae2c11319",
+        "src/reui/dialog/dialog.module.css": "9454ee443e999970",
+        "src/reui/file-dropzone/use-file-upload.ts": "eca166f85ba06df9",
+        "src/reui/file-dropzone/file-dropzone.module.css": "ad9de8bedc97b47c",
+        "src/reui/kbd/kbd.module.css": "bedbf769edda3d35",
+        "src/reui/popover/popover.module.css": "6c663f15734a7d94",
+        "src/reui/split-button/split-button.module.css": "8af5304b5a75d97e",
+        "src/reui/avatar/avatar.tsx": "1e7b770ea484e040",
+        "extension/drive-sync/model.js": "6b5d6ff642671879",
+        "extension/drive-sync/authorization.js": "5c622b1ff89b7319",
+        "extension/drive-sync/client.js": "5ecc00e099ce4e23",
+        "extension/drive-sync/local-changes.js": "1ac9add6593073a9",
+        "extension/drive-sync/retention.js": "759beb3a0afe1841",
+        "src/reui/input/input.module.css": "be50f620935f2fd8",
+        "src/reui/checkbox/checkbox.module.css": "632d59006b2bcb4e",
+        "src/reui/avatar/avatar.module.css": "c956312bf4bc326b",
+        "extension/drive-sync/organization.js": "fc1ed18c606bff24",
+        "extension/drive-sync/revisions.js": "2bf64caa604ea5aa"
+      },
+      "fingerprint": "sha256:98eb647b482b089b86a026e9758fc4b5550c98a2d64c473922589c0fd3d1a0f9",
+      "inputs": {
+        "src/workspace-browser.tsx#*": "e5ed9c61157d885c",
+        "pkg:react": "f4529719455f2af2",
+        "pkg:lucide-react": "8a8fa59d685b83f3",
+        "src/panel.tsx#*": "287493f7c11afa5a",
+        "pkg:react-dom": "66ded9db8574c039",
+        "extension/worker.js#*": "1a0c9064a4db813a",
+        "extension/workspace-catalog.js#*": "fb2cd68ff4e4c037",
+        "src/reui/accordion/accordion.tsx#*": "f13e96e908a286c1",
+        "pkg:@radix-ui/react-accordion": "345d5f346a535cae",
+        "src/reui/button/button.tsx#*": "3762d12acbdf25c9",
+        "src/reui/dropdown-menu/dropdown-menu.tsx#*": "3bdf2c2458d56b92",
+        "pkg:@radix-ui/react-dropdown-menu": "a0b441c3f5647da3",
+        "src/reui/empty-state/empty-state.tsx#*": "c3159f8e66868702",
+        "src/reui/search-field/search-field.tsx#*": "c107f44e4346b5ad",
+        "src/reui/skeleton/skeleton.tsx#*": "22727c86613f6e15",
+        "src/reui/sonner/sonner.tsx#*": "6fb5156a8d41a9e6",
+        "pkg:sonner": "564a620168c6b03f",
+        "src/reui/tooltip/tooltip.tsx#*": "8650f6b8b2a0836a",
+        "pkg:@radix-ui/react-tooltip": "a939d695b3fd5faf",
+        "extension/workspace-model.js#*": "b0e8e31fdb7d73e3",
+        "src/result-navigation.ts#*": "7a84dca6d07a079b",
+        "src/inline-name-editor.tsx#*": "285a3c1708c88a0f",
+        "src/name-button.tsx#*": "488b31fa1c3b78cc",
+        "src/workspace-selection.tsx#*": "e93473091baaf6f4",
+        "src/workspace-drag.tsx#*": "e0665d51d40b967d",
+        "pkg:@atlaskit/pragmatic-drag-and-drop": "d2c00d8100e62825",
+        "src/workspace-search.ts#*": "e6b915afee19e89e",
+        "src/use-workspaces.ts#*": "86648e4a827b5cf9",
+        "src/reui/alert/alert.tsx#*": "6fbc9092fa023ade",
+        "src/reui/dialog/dialog.tsx#*": "ae97bd0510f42943",
+        "pkg:@radix-ui/react-dialog": "c7679264ccfb0e15",
+        "src/reui/file-dropzone/file-dropzone.tsx#*": "7c6a6d6b762b749d",
+        "src/reui/kbd/kbd.tsx#*": "15533a83b1e84bdc",
+        "src/reui/popover/popover.tsx#*": "2569db6b7f09cfec",
+        "pkg:@radix-ui/react-popover": "b0092843f8389a8e",
+        "src/reui/split-button/split-button.tsx#*": "e9d3092e071b5960",
+        "src/drive-sync-controls.tsx#*": "43f08995c15cf105",
+        "src/workspace-details.tsx#*": "d44ec01e1323e4a2",
+        "src/workspace-status.tsx#*": "cb0c91ed95d5361f",
+        "src/reui/theme.css#*": "edfd634d3c892093",
+        "src/panel.css#*": "5180d13d276f5c4f",
+        "extension/drive-sync/controller.js#*": "896e22cf0f65a3c0",
+        "extension/workspace-recovery.js#*": "55c8519adfd97293",
+        "extension/workspace-reload.js#*": "877c0e1e0ce2ff6b",
+        "extension/workspace-merge.js#*": "d6eb82c062760e92",
+        "extension/workspace-removal.js#*": "fed5234599a76d7c",
+        "extension/workspace-tab.js#*": "312d85820d59c63a",
+        "src/reui/accordion/accordion.module.css#*": "5bdd64ec6b5ae809",
+        "src/reui/button/button.module.css#*": "ef24fb8035b6f533",
+        "src/reui/cascader/cascader.tsx#*": "82e8cb56b5799387",
+        "src/reui/dropdown-menu/dropdown-menu.module.css#*": "fae27cfb6dffd7fb",
+        "src/reui/empty-state/empty-state.module.css#*": "079d7d3ae5ccc72e",
+        "src/reui/search-field/search-field.module.css#*": "6424abc2d67985de",
+        "src/reui/skeleton/skeleton.module.css#*": "588784396c9ca6ad",
+        "src/reui/sonner/sonner.module.css#*": "bf1667ffd3363385",
+        "src/reui/tooltip/tooltip.module.css#*": "05b1edc01473114b",
+        "src/reui/input/input.tsx#*": "6934bc2b85c3c9a5",
+        "src/reui/checkbox/checkbox.tsx#*": "42e8e1e291680f16",
+        "pkg:@radix-ui/react-checkbox": "cb24eb2b6e4e7426",
+        "src/fold.ts#*": "a84eb3b2ca969b8b",
+        "src/reui/alert/alert.module.css#*": "7ca8345ae2c11319",
+        "src/reui/dialog/dialog.module.css#*": "9454ee443e999970",
+        "src/reui/file-dropzone/use-file-upload.ts#*": "eca166f85ba06df9",
+        "src/reui/file-dropzone/file-dropzone.module.css#*": "ad9de8bedc97b47c",
+        "src/reui/kbd/kbd.module.css#*": "bedbf769edda3d35",
+        "src/reui/popover/popover.module.css#*": "6c663f15734a7d94",
+        "src/reui/split-button/split-button.module.css#*": "8af5304b5a75d97e",
+        "src/reui/avatar/avatar.tsx#*": "1e7b770ea484e040",
+        "extension/drive-sync/model.js#*": "6b5d6ff642671879",
+        "extension/drive-sync/authorization.js#*": "5c622b1ff89b7319",
+        "extension/drive-sync/client.js#*": "5ecc00e099ce4e23",
+        "extension/drive-sync/local-changes.js#*": "1ac9add6593073a9",
+        "extension/drive-sync/retention.js#*": "759beb3a0afe1841",
+        "src/reui/input/input.module.css#*": "be50f620935f2fd8",
+        "src/reui/checkbox/checkbox.module.css#*": "632d59006b2bcb4e",
+        "src/reui/avatar/avatar.module.css#*": "c956312bf4bc326b",
+        "extension/drive-sync/organization.js#*": "fc1ed18c606bff24",
+        "extension/drive-sync/revisions.js#*": "2bf64caa604ea5aa"
+      },
+      "uncommittedFiles": [
+        "src/panel.css",
+        "src/panel.tsx",
+        "src/workspace-selection.tsx",
+        "src/workspace-status.tsx"
+      ]
+    },
+    "evidence": [
+      {
+        "command": "mise x pnpm@10.32.1 -- pnpm test",
+        "durationMs": 35210,
+        "exitCode": 0,
+        "kind": "test",
+        "outcome": "pass",
+        "outputSha256": "0c217673f85177fda7fefaf053d37819cfcebfbfa41f2997027d33dab0e8ea93",
+        "recordedAt": "2026-12-29T02:20:17.780Z",
+        "source": "witnessed",
+        "summary": "exit code 0"
+      },
+      {
+        "kind": "browser",
+        "outcome": "pass",
+        "recordedAt": "2026-12-29T02:20:30.237Z",
+        "source": "attested",
+        "summary": "Indicador de estado a 320 px en claro, oscuro y modo de selección: actual, abierto y guardado",
+        "tool": "Playwright Chromium headless"
+      },
+      {
+        "kind": "review",
+        "outcome": "pass",
+        "recordedAt": "2026-12-29T02:20:30.305Z",
+        "source": "attested",
+        "summary": "Checklist liviano del indicador: nombre accesible conservado, distinción por forma además de color, ayuda con title"
+      }
+    ],
+    "limitations": [
+      "Solo se revisó el indicador de estado; sin lector de pantalla"
+    ],
+    "mode": "incremental",
+    "pendingChecks": [
+      "Revisar los cambios previos de sincronización con Drive y selección múltiple"
+    ],
+    "recordedAt": "2026-12-29T02:20:30.398Z",
+    "result": "partial",
+    "runId": "20261229T021935Z-389976",
+    "scope": {
+      "decision": "incremental",
+      "reasons": [
+        "skill definition changed (1.7.0 → 1.7.1): SKILL.md",
+        "42 relevant change(s) since the verified run"
+      ],
+      "relevantChangesAtBegin": [
+        {
+          "change": "added",
+          "key": "extension/drive-sync/authorization.js#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "extension/drive-sync/client.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "extension/drive-sync/controller.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "extension/drive-sync/model.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "extension/drive-sync/organization.js#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "extension/drive-sync/retention.js#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "extension/drive-sync/revisions.js#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "extension/worker.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "extension/workspace-catalog.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "extension/workspace-merge.js#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "extension/workspace-model.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "extension/workspace-recovery.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "extension/workspace-reload.js#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "extension/workspace-tab.js#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "pkg:@radix-ui/react-checkbox",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "pkg:@radix-ui/react-popover",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "src/drive-sync-controls.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "src/fold.ts#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "src/panel.css#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/panel.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/avatar/avatar.module.css#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/avatar/avatar.tsx#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "removed",
+          "key": "src/reui/badge/badge.module.css#*",
+          "reason": "code no longer reached by the unit: check that no state lost its feedback"
+        },
+        {
+          "change": "removed",
+          "key": "src/reui/badge/badge.tsx#*",
+          "reason": "code no longer reached by the unit: check that no state lost its feedback"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/cascader/cascader.tsx#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/checkbox/checkbox.module.css#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/checkbox/checkbox.tsx#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "src/reui/dropdown-menu/dropdown-menu.module.css#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/reui/dropdown-menu/dropdown-menu.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/kbd/kbd.module.css#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/kbd/kbd.tsx#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/popover/popover.module.css#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "src/reui/popover/popover.tsx#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "modified",
+          "key": "src/reui/tooltip/tooltip.module.css#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/reui/tooltip/tooltip.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/use-workspaces.ts#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/workspace-browser.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/workspace-details.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/workspace-drag.tsx#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "modified",
+          "key": "src/workspace-search.ts#*",
+          "reason": "visible or interactive code changed"
+        },
+        {
+          "change": "added",
+          "key": "src/workspace-selection.tsx#*",
+          "reason": "new visible or interactive code"
+        },
+        {
+          "change": "added",
+          "key": "src/workspace-status.tsx#*",
+          "reason": "new visible or interactive code"
+        }
+      ],
+      "suggestedScope": [
+        "re-check the unit against the rules changed in ui-ux-flow-patterns/SKILL.md",
+        "extension/drive-sync/authorization.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/drive-sync/client.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/drive-sync/controller.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/drive-sync/model.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/drive-sync/organization.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/drive-sync/retention.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/drive-sync/revisions.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/worker.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/workspace-catalog.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/workspace-merge.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/workspace-model.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/workspace-recovery.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/workspace-reload.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "extension/workspace-tab.js (whole file) — behavior of this code in every state of the unit that uses it",
+        "package @radix-ui/react-checkbox — components and hooks used from this package: states, feedback and accessibility after the upgrade",
+        "package @radix-ui/react-popover — components and hooks used from this package: states, feedback and accessibility after the upgrade",
+        "src/drive-sync-controls.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/fold.ts (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/panel.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/panel.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/avatar/avatar.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/reui/avatar/avatar.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/badge/badge.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/reui/badge/badge.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/cascader/cascader.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/checkbox/checkbox.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/reui/checkbox/checkbox.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/dropdown-menu/dropdown-menu.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/reui/dropdown-menu/dropdown-menu.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/kbd/kbd.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/reui/kbd/kbd.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/popover/popover.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/reui/popover/popover.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/reui/tooltip/tooltip.module.css (whole file) — visual states that use the changed classes (contrast, focus, loading and error styles)",
+        "src/reui/tooltip/tooltip.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/use-workspaces.ts (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/workspace-browser.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/workspace-details.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/workspace-drag.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/workspace-search.ts (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/workspace-selection.tsx (whole file) — behavior of this code in every state of the unit that uses it",
+        "src/workspace-status.tsx (whole file) — behavior of this code in every state of the unit that uses it"
+      ]
+    },
+    "skill": {
+      "definitionFiles": {
+        "SKILL.md": "07b2bb2d11c753b5",
+        "references/feedback-channels.md": "aa0394882f505308",
+        "references/flow-catalog.md": "404b43c7dafd5dbf",
+        "references/sources.md": "1508d07e1a7625da",
+        "references/state-matrix.md": "6fc7a7e6c359c710",
+        "references/system-status.md": "00e82fb3ffea38c2",
+        "references/validation-feedback.md": "3e4fb5d227cacfbd"
+      },
+      "definitionHash": "sha256:de5c0a4de6df244d0d8b5ab6b23bf06227dee8ec1672de6f4ac5cbbff663a798",
+      "name": "ui-ux-flow-patterns",
+      "version": "1.7.1"
+    },
+    "report": "runs/20261229T021935Z-389976.json"
+  },
   "schemaVersion": 1,
   "skill": "ui-ux-flow-patterns",
   "unitId": "panel.workspace-sections",

@@ -80,12 +80,15 @@ body {
   min-inline-size: 0;
   gap: var(--space-1);
 }
-.workspace-status[data-tone="neutral"] {
-  background: color-mix(in oklab, var(--foreground) 10%, transparent);
-  color: color-mix(in oklab, var(--text-secondary), var(--foreground) 20%);
+/* El dibujo usa solo bordes para distinguirse sin color y conservarse en contraste forzado. */
+.workspace-status {
+  flex: none;
+  inline-size: .5rem;
+  block-size: .5rem;
+  border: 1.5px solid var(--accent-text);
+  border-radius: 50%;
 }
-.workspace-status[data-tone="success"] { background: var(--accent-subtle); }
-.workspace-status[data-tone="info"] { background: color-mix(in oklab, var(--info) 12%, var(--background)); }
+.workspace-status[data-current] { border-width: .25rem; }
 .workspace-name {
   max-inline-size: 100%;
   overflow: hidden;
