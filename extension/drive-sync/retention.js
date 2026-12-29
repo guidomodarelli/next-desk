@@ -1,0 +1,181 @@
+/**
+ * Limpia de Drive las eliminaciones que ya conocen todas las instalaciones y retira
+ * los archivos de las que dejaron de sincronizar.
+ *
+ * Las comparaciones entre instalaciones usan la hora de Drive, no la de cada equipo.
+ * @module drive-sync/retention
+ */
+import { reconcileWorkspaces, wasObserved } from "./model.js";
+import { dropAbsentEntries, reconcileOrganization } from "./organization.js";
+import { covers } from "./revisions.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const INACTIVE_MS = 7 * DAY_MS;
+// Hasta la 0.7.0 el archivo solo cambiaba con una edición: una semana sin cambios no indica inactividad.
+const INACTIVE_LEGACY_MS = 30 * DAY_MS;
+// Cubre la señal diaria y el atraso posible de la hora de Drive conocida al eliminar.
+const ACKNOWLEDGED_MS = 2 * DAY_MS;
+
+/** Renueva una vez por día la señal que distingue a una instalación activa sin cambios. */
+export function nextSignal(seenAt, now = Date.now()) {
+  return seenAt && now >= seenAt && now - seenAt < DAY_MS ? seenAt : now;
+}
+
+function recordsById(documents, part) {
+  const groups = new Map();
+  for (const document of documents) {
+    for (const record of document[part] ?? []) groups.set(record.id, [...groups.get(record.id) ?? [], record]);
+  }
+  return groups;
+}
+
+function lastRemoval(records) {
+  return Math.max(0, ...records.map((record) => record?.removedAt ?? 0));
+}
+
+/** Olvida las eliminaciones que todas las instalaciones activas ya aplicaron. */
+function expireRemovals({ observed, owned }, devices, part, now) {
+  const remote = recordsById(devices.map(({ document }) => document), part);
+  const expired = new Set();
+  for (const id of new Set([...Object.keys(observed), ...Object.keys(owned), ...remote.keys()])) {
+    // Esta instalación todavía no la aplicó, por ejemplo porque el espacio está abierto.
+    if (observed[id] && !observed[id].removedAt) continue;
+    const published = [...remote.get(id) ?? [], ...owned[id] ? [owned[id]] : []];
+    if (published.some((record) => record.value !== null || !record.removedAt)) continue;
+    const removedAt = lastRemoval([...published, observed[id]]);
+    if (!removedAt || now - removedAt < INACTIVE_MS) continue;
+    const acknowledged = devices.every(({ modifiedAt, document }) =>
+      document.seenAt && modifiedAt - removedAt >= ACKNOWLEDGED_MS && !document.deferred.includes(id));
+    if (acknowledged) expired.add(id);
+  }
+  const keep = (records) => Object.fromEntries(Object.entries(records).filter(([id]) => !expired.has(id)));
+  return { observed: keep(observed), owned: keep(owned), expired };
+}
+
+/** Fecha las eliminaciones y deja de publicar las versiones que reemplazaron. */
+function settleRemovals(previous, { observed, owned }, isRemoved, devices, part, actor, now) {
+  const remote = recordsById(devices.map(({ document }) => document), part);
+  const settled = { observed: { ...observed }, owned: { ...owned } };
+  const unsent = new Set(previous.unsent);
+  for (const [id, record] of Object.entries(owned)) {
+    if (record.clock[actor] !== previous.owned?.[id]?.clock[actor]) unsent.add(id);
+  }
+  for (const id of Object.keys(observed).filter(isRemoved)) {
+    if (owned[id] && owned[id].value !== null) delete settled.owned[id];
+    if (!now) continue;
+    // Una eliminación sin subir se fecha de nuevo: los demás equipos todavía no pudieron verla.
+    const known = unsent.has(id) ? 0 : lastRemoval([...remote.get(id) ?? [], previous.observed?.[id], previous.owned?.[id]]);
+    const removedAt = known || now;
+    settled.observed[id] = { ...observed[id], removedAt };
+    if (settled.owned[id]) settled.owned[id] = { ...owned[id], removedAt };
+  }
+  return { ...settled, unsent: [...unsent] };
+}
+
+/**
+ * Prepara una instalación retirada para tomar lo que hay en Drive.
+ * Conserva los espacios abiertos y lo que se creó o cambió sin llegar a subirse.
+ */
+async function rejoin(state, workspaces, catalog, documents, openIds) {
+  const remoteIds = new Set(recordsById(documents, "records").keys());
+  const unsent = new Set(state.unsent);
+  const observed = {};
+  const kept = [];
+  for (const workspace of workspaces) {
+    const { id } = workspace;
+    const pending = unsent.has(id) || !await wasObserved(state.observed[id], workspace);
+    if (pending || openIds.has(id) || remoteIds.has(id)) kept.push(workspace);
+  }
+  const keptIds = new Set(kept.map(({ id }) => id));
+  for (const [id, entry] of Object.entries(state.observed)) {
+    if (!keptIds.has(id) && !remoteIds.has(id)) continue;
+    // Sin huella, la reconciliación vuelve a publicar el cambio que no se había subido.
+    observed[id] = unsent.has(id) ? { ...entry, fingerprint: "" } : entry;
+  }
+  const organized = dropAbsentEntries(state.organization, catalog, documents, keptIds);
+  return {
+    workspaces: kept, catalog: organized.catalog,
+    state: {
+      ...state, actor: crypto.randomUUID(), fileId: null, fileCreated: false, observed, owned: {}, unsent: [],
+      organization: organized.organization,
+    },
+  };
+}
+
+async function reconcile(state, workspaces, catalog, documents, openIds) {
+  const spaces = await reconcileWorkspaces(state, workspaces, documents, openIds);
+  const { catalog: organized, organization } =
+    reconcileOrganization(state, catalog, documents, new Set(spaces.workspaces.map(({ id }) => id)));
+  return { ...spaces, catalog: organized, organization };
+}
+
+/** Comprueba que esta instalación ya tenga todo lo que publicó otra. */
+function isAbsorbed(document, { observed, organization, workspaces }) {
+  const ids = new Set(workspaces.map(({ id }) => id));
+  const known = (entries, record) => entries[record.id] && covers(entries[record.id].clock, record.clock);
+  return document.records.every((record) => known(observed, record)) &&
+    document.organization.every((record) => known(organization.observed, record) ||
+      // La ubicación de un espacio que ya no existe no se aplica nunca.
+      (record.id.startsWith("placement:") && !ids.has(record.id.slice("placement:".length))));
+}
+
+/**
+ * Combina los datos locales con los de las demás instalaciones y decide qué se puede limpiar.
+ * @param {object} input
+ * @param {object} input.state Estado de sincronización de esta instalación.
+ * @param {object[]} input.workspaces Espacios locales.
+ * @param {object} input.catalog Catálogo local.
+ * @param {{modifiedAt: number, document: object}[]} input.devices Archivos validados de las demás instalaciones.
+ * @param {Set<string>} input.openIds Espacios abiertos.
+ * @param {boolean} input.published Si Drive conserva el archivo de esta instalación.
+ * @param {number} input.now Última hora conocida de Drive, o `0` si todavía no hay archivos.
+ * @returns {Promise<object>} Datos combinados, estado nuevo e `inactive`: los archivos que se
+ * pueden borrar **después** de subir el estado, porque su contenido pasa a publicarlo esta instalación.
+ */
+export async function synchronizeDevices({ state, workspaces, catalog, devices, openIds, published, now }) {
+  const documents = devices.map(({ document }) => document);
+  let current = { state, workspaces, catalog };
+  if (!published && documents.some(({ retired }) => retired.includes(state.actor))) {
+    current = await rejoin(state, workspaces, catalog, documents, openIds);
+  }
+  const { actor } = current.state;
+
+  const spaces = expireRemovals(current.state, devices, "records", now);
+  const sections = expireRemovals({ observed: {}, owned: {}, ...current.state.organization }, devices, "organization", now);
+  const available = devices.map((device) => ({ ...device, document: {
+    ...device.document,
+    records: device.document.records.filter(({ id }) => !spaces.expired.has(id)),
+    organization: device.document.organization.filter(({ id }) => !sections.expired.has(id)),
+  } }));
+  const base = {
+    ...current.state, observed: spaces.observed, owned: spaces.owned,
+    organization: { ...current.state.organization, observed: sections.observed, owned: sections.owned },
+  };
+
+  let merged = await reconcile(base, current.workspaces, current.catalog, available.map(({ document }) => document), openIds);
+  const inactive = available.filter(({ modifiedAt, document }) =>
+    modifiedAt && now - modifiedAt > (document.seenAt ? INACTIVE_MS : INACTIVE_LEGACY_MS) && isAbsorbed(document, merged));
+  if (inactive.length) {
+    // Sin esos archivos, esta instalación pasa a publicar lo que solo estaba en ellos.
+    const active = available.filter((device) => !inactive.includes(device)).map(({ document }) => document);
+    const { conflictCount } = merged;
+    merged = await reconcile({ ...base, ...merged }, merged.workspaces, merged.catalog, active, openIds);
+    merged.conflictCount += conflictCount;
+  }
+
+  const ids = new Set(merged.workspaces.map(({ id }) => id));
+  const { conflictCount, deferredCount, deferred } = merged;
+  return {
+    workspaces: merged.workspaces, catalog: merged.catalog, conflictCount,
+    inactive: inactive.map(({ fileId }) => fileId),
+    state: {
+      ...base, deferredCount, deferred,
+      ...settleRemovals(base, merged, (id) => !ids.has(id), available, "records", actor, now),
+      organization: settleRemovals(base.organization, merged.organization,
+        (key) => merged.organization.observed[key].value === null, available, "organization", actor, now),
+      retired: [...new Set([
+        ...state.retired ?? [], ...documents.flatMap(({ retired }) => retired), ...inactive.map(({ document }) => document.actor),
+      ])].sort(),
+    },
+  };
+}

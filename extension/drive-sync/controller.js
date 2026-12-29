@@ -4,9 +4,9 @@ import { STORAGE_KEY, signature, WorkspaceError } from "../workspace-model.js";
 import { DriveRequestError, isExpiredToken, openGoogleDrive } from "./client.js";
 import { createLocalChangeSchedule } from "./local-changes.js";
 import {
-  DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState, reconcileWorkspaces,
+  DRIVE_SYNC_STATE, DRIVE_SYNC_STATUS, SYNC_FORMAT_VERSION, newSyncState,
 } from "./model.js";
-import { reconcileOrganization } from "./organization.js";
+import { nextSignal, synchronizeDevices } from "./retention.js";
 
 const SYNC_ALARM = "sync-google-drive";
 const SYNC_INTERVAL_MINUTES = 2;
@@ -123,17 +123,20 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
       drive.readOtherDevices(remote, deviceCache),
     ]);
 
+    const modifiedAt = (file) => Date.parse(file.modifiedTime) || 0;
+    const devices = remote.map((file, index) => ({ fileId: file.id, modifiedAt: modifiedAt(file), document: documents[index] }));
+    const now = Math.max(0, ...files.map(modifiedAt));
+
     const reconciled = await transact(async () => {
       localChanges.snapshotTaken();
       const state = await getState();
       const { [STORAGE_KEY]: workspaces = [], [WORKSPACE_CATALOG_KEY]: catalog = emptyCatalog() } =
         await chrome.storage.local.get([STORAGE_KEY, WORKSPACE_CATALOG_KEY]);
       const openIds = await getOpenWorkspaceIds();
-      const { workspaces: merged, observed, owned, deferredCount, conflictCount } =
-        await reconcileWorkspaces(state, workspaces, documents, openIds);
-      const { catalog: organized, organization } =
-        reconcileOrganization(state, catalog, documents, new Set(merged.map(({ id }) => id)));
-      const updated = { ...state, account, observed, owned, organization, deferredCount };
+      const { workspaces: merged, catalog: organized, state: next, conflictCount, inactive } = await synchronizeDevices({
+        state, workspaces, catalog, devices, openIds, published: Boolean(published), now,
+      });
+      const updated = { ...next, account };
       const changed = signature(merged) !== signature(workspaces);
       try {
         await chrome.storage.local.set({
@@ -147,23 +150,30 @@ export function installDriveSync({ transact, getOpenWorkspaceIds }) {
         }
         throw error;
       }
-      return { state: updated, conflictCount };
+      return { state: updated, conflictCount, inactive };
     });
 
     let state = reconciled.state;
     const records = Object.values(state.owned);
     const organization = Object.values(state.organization.owned);
+    const seenAt = nextSignal(state.seenAt);
     const json = JSON.stringify({
       version: SYNC_FORMAT_VERSION, actor: state.actor, records, ...(organization.length && { organization }),
+      seenAt, ...(state.retired.length && { retired: state.retired }), ...(state.deferred.length && { deferred: state.deferred }),
     });
-    if ((records.length || organization.length) && published?.json !== json) {
+    // Un equipo que solo recibió espacios también publica su archivo, para que los demás sepan que existe.
+    const hasData = Object.keys(state.observed).length || Object.keys(state.organization.observed).length;
+    if (hasData && published?.json !== json) {
       const fileId = (removed ? null : ownId ?? state.fileId) ?? await drive.allocateFileId();
       const exists = Boolean(published);
       state = { ...state, fileId, fileCreated: exists };
       await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: state });
       await drive.writeDeviceFile(fileId, state.actor, json, exists);
-      state = { ...state, fileCreated: true };
+      state = { ...state, fileCreated: true, seenAt };
     }
+    state = { ...state, unsent: [], organization: { ...state.organization, unsent: [] } };
+    // Recién ahora Drive tiene en el archivo propio todo lo que publicaban los equipos inactivos.
+    await Promise.all(reconciled.inactive.map((fileId) => drive.deleteDeviceFile(fileId)));
 
     await chrome.storage.local.set({ [DRIVE_SYNC_STATE]: {
       ...state, fileId: state.fileId ?? ownId, fileCreated: state.fileCreated || Boolean(published), lastSyncedAt: Date.now(),

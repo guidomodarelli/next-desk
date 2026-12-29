@@ -23,6 +23,12 @@ export function readClock(value, publisher) {
   return Object.fromEntries(clock);
 }
 
+/** Lee la hora de Drive en que se eliminó un elemento. Las versiones hasta la 0.7.0 no la publican. */
+export function readRemoval(record) {
+  return record.value === null && Number.isSafeInteger(record.removedAt) && record.removedAt > 0
+    ? { removedAt: record.removedAt } : {};
+}
+
 export function mergeClocks(clocks) {
   const merged = emptyDictionary();
   for (const clock of clocks) {
